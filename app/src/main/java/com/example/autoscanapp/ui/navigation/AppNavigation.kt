@@ -29,7 +29,15 @@ fun AppNavigation(
         modifier = modifier
     ) {
         composable("escaner") {
-            ScannerScreen()
+            ScannerScreen(
+                onIrAMercado = {
+                    navController.navigate("mercado") {
+                        popUpTo(navController.graph.startDestinationId) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            )
         }
 
         composable("mercado") {
