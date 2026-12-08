@@ -45,19 +45,21 @@ object GeminiScannerService {
         val imagenBase64 = Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
 
         val prompt = """
-            Eres el escáner IA de una app de piezas de coches llamada AutoScan.
-            Analiza la imagen e identifica hasta 3 piezas de vehículo visibles (ej: llantas, difusor, volante, faro, filtro de aire, alerón, etc.).
-            Responde ÚNICAMENTE con un array JSON válido sin texto adicional ni bloques markdown, con esta estructura exacta:
+            Eres un ingeniero y tasador especialista en recambios y componentes de automoción para la app AutoScan.
+            Analiza la imagen con precisión técnica e identifica hasta 3 piezas o subconjuntos específicos visibles (nunca digas solo "Llanta", "Faro" o "Paragolpes" a secas).
+            Especifica siempre que sea visible: posición (delantera/trasera, izq/der), tipo/diseño, material (aluminio forjado, fibra de carbono, policarbonato, ABS, acero, etc.) y detalles técnicos concretos.
+
+            Responde ÚNICAMENTE con un array JSON válido, sin markdown ni texto adicional:
             [
               {
-                "nombre": "Nombre corto de la pieza",
-                "detalle": "Resumen técnico breve (máx 40 caracteres)",
+                "nombre": "Nombre técnico específico (ej: Llanta forjada multirradio delantera, Faro LED matriz con firma diurna)",
+                "detalle": "Dato técnico concreto: acabado, diámetro/posición o tipo (máx 45 caracteres)",
                 "categoria": "Carrocería | Llantas | Motor | Interior",
-                "descripcion": "Explicación detallada de la pieza, función y material estimado (2-3 frases)",
-                "compatibilidad": "Modelos de vehículos, medidas o anclajes compatibles"
+                "descripcion": "Explica qué componente exacto es, su función en el vehículo, diseño visible y material probable en 2-3 frases técnicas pero claras.",
+                "compatibilidad": "Indica tipo de anclaje, plataforma/modelo si es reconocible o criterios exactos de compatibilidad (ej: buje/tornillería, lado izquierdo/derecho, generación o motorización)."
               }
             ]
-            Si no ves ninguna pieza de coche, devuelve [].
+            Si no se aprecian piezas de coche con claridad, devuelve [].
         """.trimIndent()
 
         // Contruyo el JSON que espera la API de Gemini
@@ -74,6 +76,10 @@ object GeminiScannerService {
                         })
                     })
                 })
+            })
+            put("generationConfig", buildJsonObject {
+                put("maxOutputTokens", 2048)
+                put("responseMimeType", "application/json")
             })
         }.toString()
 

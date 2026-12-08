@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DirectionsCar
@@ -56,7 +55,10 @@ import kotlinx.coroutines.launch
 fun MarketScreen(
     saldo: Double,
     usuarioId: String,
-    onSaldoChange: (Double) -> Unit, //Avisa a MainActivity de que el saldo cambió
+    onSaldoChange: (Double) -> Unit, // Avisa a MainActivity de que el saldo cambió
+    consultaInicial: String? = null,
+    categoriaInicial: String? = null,
+    onConsumirFiltroEscaneo: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     // Estados locales para los datos de Supabase y filtros
@@ -65,7 +67,11 @@ fun MarketScreen(
     var mensajeError by remember { mutableStateOf<String?>(null) }
     var categoriaSeleccionada by remember { mutableStateOf("Todas") }
 
-    val categorias = listOf("Todas", "Carrocería", "Motor", "Interior")
+    // Estados auxiliares para manejar coincidencias directas y avisos cuando no hay stock o compatibles
+    var piezasCoincidentesEscaneo by remember { mutableStateOf<List<PiezaMercado>?>(null) }
+    var avisoSinStockEscaneo by remember { mutableStateOf<String?>(null) }
+
+    val categorias = listOf("Todas", "Carrocería", "Llantas", "Motor", "Interior")
     // El scope lanza operaciones como comprar al pulsar botones
     val scope = rememberCoroutineScope()
 
@@ -83,8 +89,63 @@ fun MarketScreen(
         }
     }
 
-    // Lista filtrada
-    val piezasFiltradas = if (categoriaSeleccionada == "Todas") {
+    // Aplica el filtro procedente del escáner: primero palabras clave, luego categoría, y si no hay nada muestra todo con aviso
+    LaunchedEffect(piezas, consultaInicial, categoriaInicial) {
+        if (piezas.isNotEmpty() && (!consultaInicial.isNullOrBlank() || !categoriaInicial.isNullOrBlank())) {
+            val palabrasClave = consultaInicial
+                ?.lowercase()
+                ?.split(" ", "/", "-", ",", "(", ")")
+                ?.map { it.trim() }
+                ?.filter {
+                    it.length >= 3 && it !in setOf(
+                        "con", "para", "del", "las", "los", "una", "uno", "tipo"
+                    )
+                }
+                .orEmpty()
+
+            val coincidenciaDirecta = if (palabrasClave.isNotEmpty()) {
+                piezas.filter { pieza ->
+                    val texto = "${pieza.nombre} ${pieza.descripcion}".lowercase()
+                    palabrasClave.any { palabra -> texto.contains(palabra) }
+                }
+            } else {
+                emptyList()
+            }
+
+            if (coincidenciaDirecta.isNotEmpty()) {
+                // Hay coincidencias directas por palabras clave: mostramos solo esas piezas
+                piezasCoincidentesEscaneo = coincidenciaDirecta
+                avisoSinStockEscaneo = null
+                categoriaSeleccionada = "Todas"
+            } else {
+                // Sin coincidencia directa: probamos con la categoría de la pieza escaneada
+                piezasCoincidentesEscaneo = null
+                val catNormalizada = categorias.firstOrNull {
+                    it.equals(categoriaInicial?.trim(), ignoreCase = true)
+                }
+                val coincidenciaCategoria = if (catNormalizada != null) {
+                    piezas.filter { it.categoria.equals(catNormalizada, ignoreCase = true) }
+                } else {
+                    emptyList()
+                }
+
+                if (coincidenciaCategoria.isNotEmpty() && catNormalizada != null) {
+                    categoriaSeleccionada = catNormalizada
+                    avisoSinStockEscaneo =
+                        "No hay stock exacto de \"${consultaInicial ?: categoriaInicial}\". Mostrando categoría $catNormalizada."
+                } else {
+                    // Ni la pieza ni compatibles en esa categoría: mostramos todo el catálogo con aviso claro
+                    categoriaSeleccionada = "Todas"
+                    avisoSinStockEscaneo =
+                        "No hay piezas ni compatibles para \"${consultaInicial ?: categoriaInicial}\" en el mercado ahora mismo. Mostrando catálogo disponible."
+                }
+            }
+            onConsumirFiltroEscaneo()
+        }
+    }
+
+    // Lista filtrada (prioriza coincidencias directas del escáner si existen; si no, filtra por categoría)
+    val piezasFiltradas = piezasCoincidentesEscaneo ?: if (categoriaSeleccionada == "Todas") {
         piezas
     } else {
         piezas.filter { it.categoria.equals(categoriaSeleccionada, ignoreCase = true) }
@@ -139,8 +200,12 @@ fun MarketScreen(
                             else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
                             shape = RoundedCornerShape(20.dp)
                         )
-                        // Al pulsar, cambia el estado y se filtra la lista automáticamente
-                        .clickable { categoriaSeleccionada = categoria }
+                        // Al pulsar, limpia filtros de escaneo, cambia el estado y se filtra la lista automáticamente
+                        .clickable {
+                            piezasCoincidentesEscaneo = null
+                            avisoSinStockEscaneo = null
+                            categoriaSeleccionada = categoria
+                        }
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
                     Text(
@@ -151,6 +216,43 @@ fun MarketScreen(
                         else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                     )
                 }
+            }
+        }
+
+        // Aviso cuando la pieza escaneada no está en stock ni tiene compatibles en el mercado
+        if (avisoSinStockEscaneo != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = avisoSinStockEscaneo ?: "",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "Ver todo",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable {
+                        piezasCoincidentesEscaneo = null
+                        avisoSinStockEscaneo = null
+                        categoriaSeleccionada = "Todas"
+                    }
+                )
             }
         }
 
@@ -175,11 +277,11 @@ fun MarketScreen(
         } else {
             LazyColumn(
                 contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 10.dp,
-                bottom = 24.dp
-            ),
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 10.dp,
+                    bottom = 24.dp
+                ),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(piezasFiltradas, key = { it.id }) { pieza ->

@@ -56,7 +56,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun ScannerScreen(
-    onIrAMercado: () -> Unit = {},
+    onIrAMercado: (PiezaDetectada?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -288,7 +288,7 @@ fun ScannerScreen(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
                     shape = RoundedCornerShape(14.dp)
                 )
-                .clickable { onIrAMercado() }
+                .clickable { onIrAMercado(null) }
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -328,13 +328,14 @@ fun ScannerScreen(
     }
 
     // POP-UP DE DETALLES
-    if (piezaSeleccionada != null) {
+    val piezaActual = piezaSeleccionada
+    if (piezaActual != null) {
         DetallePiezaDialog(
-            pieza = piezaSeleccionada!!,
+            pieza = piezaActual,
             onDismiss = { piezaSeleccionada = null },
             onIrAMercado = {
                 piezaSeleccionada = null
-                onIrAMercado()
+                onIrAMercado(piezaActual)
             }
         )
     }

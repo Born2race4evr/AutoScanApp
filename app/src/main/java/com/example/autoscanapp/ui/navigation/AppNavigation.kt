@@ -1,16 +1,15 @@
 package com.example.autoscanapp.ui.navigation
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import com.example.autoscanapp.data.PiezaDetectada
 import com.example.autoscanapp.ui.screens.MarketScreen
 import com.example.autoscanapp.ui.screens.ScannerScreen
 import com.example.autoscanapp.ui.screens.WalletScreen
@@ -23,6 +22,10 @@ fun AppNavigation(
     onSaldoChange: (Double) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Filtro opcional enviado desde el escáner al pulsar "Ver en Market"
+    var consultaEscaneada by remember { mutableStateOf<String?>(null) }
+    var categoriaEscaneada by remember { mutableStateOf<String?>(null) }
+
     NavHost(
         navController = navController,
         startDestination = "mercado",
@@ -30,7 +33,9 @@ fun AppNavigation(
     ) {
         composable("escaner") {
             ScannerScreen(
-                onIrAMercado = {
+                onIrAMercado = { pieza: PiezaDetectada? ->
+                    consultaEscaneada = pieza?.nombre
+                    categoriaEscaneada = pieza?.categoria
                     navController.navigate("mercado") {
                         popUpTo(navController.graph.startDestinationId) { saveState = true }
                         launchSingleTop = true
@@ -44,7 +49,13 @@ fun AppNavigation(
             MarketScreen(
                 saldo = saldo,
                 usuarioId = usuarioId,
-                onSaldoChange = onSaldoChange
+                onSaldoChange = onSaldoChange,
+                consultaInicial = consultaEscaneada,
+                categoriaInicial = categoriaEscaneada,
+                onConsumirFiltroEscaneo = {
+                    consultaEscaneada = null
+                    categoriaEscaneada = null
+                }
             )
         }
 
