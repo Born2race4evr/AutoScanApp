@@ -23,8 +23,16 @@ fun AppNavigation(
     modifier: Modifier = Modifier
 ) {
     // Filtro opcional enviado desde el escáner al pulsar "Ver en Market"
-    var consultaEscaneada by remember { mutableStateOf<String?>(null) }
-    var categoriaEscaneada by remember { mutableStateOf<String?>(null) }
+    var filtroEscaneo by remember { mutableStateOf<PiezaDetectada?>(null) }
+
+    fun irAMercado(pieza: PiezaDetectada? = null) {
+        filtroEscaneo = pieza
+        navController.navigate("mercado") {
+            popUpTo(navController.graph.startDestinationId) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
 
     NavHost(
         navController = navController,
@@ -32,17 +40,7 @@ fun AppNavigation(
         modifier = modifier
     ) {
         composable("escaner") {
-            ScannerScreen(
-                onIrAMercado = { pieza: PiezaDetectada? ->
-                    consultaEscaneada = pieza?.nombre
-                    categoriaEscaneada = pieza?.categoria
-                    navController.navigate("mercado") {
-                        popUpTo(navController.graph.startDestinationId) { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                }
-            )
+            ScannerScreen(onIrAMercado = ::irAMercado)
         }
 
         composable("mercado") {
@@ -50,12 +48,9 @@ fun AppNavigation(
                 saldo = saldo,
                 usuarioId = usuarioId,
                 onSaldoChange = onSaldoChange,
-                consultaInicial = consultaEscaneada,
-                categoriaInicial = categoriaEscaneada,
-                onConsumirFiltroEscaneo = {
-                    consultaEscaneada = null
-                    categoriaEscaneada = null
-                }
+                consultaInicial = filtroEscaneo?.nombre,
+                categoriaInicial = filtroEscaneo?.categoria,
+                onConsumirFiltroEscaneo = { filtroEscaneo = null }
             )
         }
 

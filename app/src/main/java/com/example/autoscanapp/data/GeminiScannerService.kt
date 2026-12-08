@@ -32,6 +32,33 @@ data class PiezaDetectada(
     val compatibilidad: String = "Compatibilidad universal o por confirmar."
 )
 
+private val MODELOS_GEMINI = listOf(
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3.7-flash",
+    "gemini-3.6-flash",
+    "gemini-flash-lite-latest",
+    "gemini-3.8-flash"
+)
+
+private val PROMPT_ESCANER = """
+    Eres un ingeniero y tasador especialista en recambios y componentes de automoción para la app AutoScan.
+    Analiza la imagen con precisión técnica e identifica hasta 3 piezas o subconjuntos específicos visibles (nunca digas solo "Llanta", "Faro" o "Paragolpes" a secas).
+    Especifica siempre que sea visible: posición (delantera/trasera, izq/der), tipo/diseño, material (aluminio forjado, fibra de carbono, policarbonato, ABS, acero, etc.) y detalles técnicos concretos.
+
+    Responde ÚNICAMENTE con un array JSON válido, sin markdown ni texto adicional:
+    [
+      {
+        "nombre": "Nombre técnico específico (ej: Llanta forjada multirradio delantera, Faro LED matriz con firma diurna)",
+        "detalle": "Dato técnico concreto: acabado, diámetro/posición o tipo (máx 45 caracteres)",
+        "categoria": "Carrocería | Llantas | Motor | Interior",
+        "descripcion": "Explica qué componente exacto es, su función en el vehículo, diseño visible y material probable en 2-3 frases técnicas pero claras.",
+        "compatibilidad": "Indica tipo de anclaje, plataforma/modelo si es reconocible o criterios exactos de compatibilidad (ej: buje/tornillería, lado izquierdo/derecho, generación o motorización)."
+      }
+    ]
+    Si no se aprecian piezas de coche con claridad, devuelve [].
+""".trimIndent()
+
 object GeminiScannerService {
 
     // Reutilizo el cliente HTTP de Ktor 3 (cero conflictos con Supabase)
@@ -44,30 +71,12 @@ object GeminiScannerService {
         bitmap.compress(Bitmap.CompressFormat.JPEG, 80, outputStream)
         val imagenBase64 = Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
 
-        val prompt = """
-            Eres un ingeniero y tasador especialista en recambios y componentes de automoción para la app AutoScan.
-            Analiza la imagen con precisión técnica e identifica hasta 3 piezas o subconjuntos específicos visibles (nunca digas solo "Llanta", "Faro" o "Paragolpes" a secas).
-            Especifica siempre que sea visible: posición (delantera/trasera, izq/der), tipo/diseño, material (aluminio forjado, fibra de carbono, policarbonato, ABS, acero, etc.) y detalles técnicos concretos.
-
-            Responde ÚNICAMENTE con un array JSON válido, sin markdown ni texto adicional:
-            [
-              {
-                "nombre": "Nombre técnico específico (ej: Llanta forjada multirradio delantera, Faro LED matriz con firma diurna)",
-                "detalle": "Dato técnico concreto: acabado, diámetro/posición o tipo (máx 45 caracteres)",
-                "categoria": "Carrocería | Llantas | Motor | Interior",
-                "descripcion": "Explica qué componente exacto es, su función en el vehículo, diseño visible y material probable en 2-3 frases técnicas pero claras.",
-                "compatibilidad": "Indica tipo de anclaje, plataforma/modelo si es reconocible o criterios exactos de compatibilidad (ej: buje/tornillería, lado izquierdo/derecho, generación o motorización)."
-              }
-            ]
-            Si no se aprecian piezas de coche con claridad, devuelve [].
-        """.trimIndent()
-
         // Contruyo el JSON que espera la API de Gemini
         val requestBody = buildJsonObject {
             put("contents", buildJsonArray {
                 add(buildJsonObject {
                     put("parts", buildJsonArray {
-                        add(buildJsonObject { put("text", prompt) })
+                        add(buildJsonObject { put("text", PROMPT_ESCANER) })
                         add(buildJsonObject {
                             put("inline_data", buildJsonObject {
                                 put("mime_type", "image/jpeg")
@@ -83,20 +92,10 @@ object GeminiScannerService {
             })
         }.toString()
 
-        // Lista de modelos de gemini que podemos probar en paralelo
-        val modelos = listOf(
-            "gemini-3.5-flash-lite",
-            "gemini-3.1-flash-lite",
-            "gemini-3.7-flash",
-            "gemini-3.6-flash",
-            "gemini-flash-lite-latest",
-            "gemini-3.8-flash"
-        )
-
         var responseBody = ""
         var exito = false
 
-        for (modelo in modelos) {
+        for (modelo in MODELOS_GEMINI) {
             val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelo:generateContent?key=${BuildConfig.GEMINI_API_KEY}"
             val response = httpClient.post(url) {
                 contentType(ContentType.Application.Json)
@@ -136,6 +135,6 @@ object GeminiScannerService {
             .trim()
 
         // Convierto el JSON limpio a la lista de PiezaDetectada
-        jsonParser.decodeFromString<List<PiezaDetectada>>(textoLimpio)
+        jsonParser.decodeFromString(textoLimpio)
     }
 }

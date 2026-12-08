@@ -13,19 +13,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DirectionsCar
-import androidx.compose.material.icons.outlined.ShoppingCart
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,18 +31,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.autoscanapp.data.NuevaTransaccion
 import com.example.autoscanapp.data.PiezaMercado
 import com.example.autoscanapp.data.SupabaseClient
+import com.example.autoscanapp.ui.components.market.PiezaCard
 import io.github.jan.supabase.postgrest.from
 import kotlinx.coroutines.launch
+
+private val CATEGORIAS = listOf("Todas", "Carrocería", "Llantas", "Motor", "Interior")
+private val STOPWORDS = setOf("con", "para", "del", "las", "los", "una", "uno", "tipo")
 
 @Composable
 fun MarketScreen(
@@ -66,22 +59,21 @@ fun MarketScreen(
     var cargando by remember { mutableStateOf(true) }
     var mensajeError by remember { mutableStateOf<String?>(null) }
     var categoriaSeleccionada by remember { mutableStateOf("Todas") }
+    var filtroEscaneo by remember { mutableStateOf<List<PiezaMercado>?>(null) }
+    var avisoEscaneo by remember { mutableStateOf<String?>(null) }
 
-    // Estados auxiliares para manejar coincidencias directas y avisos cuando no hay stock o compatibles
-    var piezasCoincidentesEscaneo by remember { mutableStateOf<List<PiezaMercado>?>(null) }
-    var avisoSinStockEscaneo by remember { mutableStateOf<String?>(null) }
-
-    val categorias = listOf("Todas", "Carrocería", "Llantas", "Motor", "Interior")
     // El scope lanza operaciones como comprar al pulsar botones
     val scope = rememberCoroutineScope()
+
+    fun limpiarFiltrosEscaneo() {
+        filtroEscaneo = null
+        avisoEscaneo = null
+    }
 
     // Carga inicial desde Supabase
     LaunchedEffect(Unit) {
         try {
-            piezas = SupabaseClient.client
-                .from("piezas_mercado")
-                .select()
-                .decodeList<PiezaMercado>()
+            piezas = SupabaseClient.client.from("piezas_mercado").select().decodeList()
         } catch (e: Exception) {
             mensajeError = "Error al conectar: ${e.message}"
         } finally {
@@ -89,66 +81,52 @@ fun MarketScreen(
         }
     }
 
-    // Aplica el filtro procedente del escáner: primero palabras clave, luego categoría, y si no hay nada muestra todo con aviso
+    // Aplica el filtro del escáner: primero palabras clave, luego categoría y, si no hay nada, muestra todo con aviso
     LaunchedEffect(piezas, consultaInicial, categoriaInicial) {
-        if (piezas.isNotEmpty() && (!consultaInicial.isNullOrBlank() || !categoriaInicial.isNullOrBlank())) {
-            val palabrasClave = consultaInicial
-                ?.lowercase()
-                ?.split(" ", "/", "-", ",", "(", ")")
-                ?.map { it.trim() }
-                ?.filter {
-                    it.length >= 3 && it !in setOf(
-                        "con", "para", "del", "las", "los", "una", "uno", "tipo"
-                    )
-                }
-                .orEmpty()
-
-            val coincidenciaDirecta = if (palabrasClave.isNotEmpty()) {
-                piezas.filter { pieza ->
-                    val texto = "${pieza.nombre} ${pieza.descripcion}".lowercase()
-                    palabrasClave.any { palabra -> texto.contains(palabra) }
-                }
-            } else {
-                emptyList()
-            }
-
-            if (coincidenciaDirecta.isNotEmpty()) {
-                // Hay coincidencias directas por palabras clave: mostramos solo esas piezas
-                piezasCoincidentesEscaneo = coincidenciaDirecta
-                avisoSinStockEscaneo = null
-                categoriaSeleccionada = "Todas"
-            } else {
-                // Sin coincidencia directa: probamos con la categoría de la pieza escaneada
-                piezasCoincidentesEscaneo = null
-                val catNormalizada = categorias.firstOrNull {
-                    it.equals(categoriaInicial?.trim(), ignoreCase = true)
-                }
-                val coincidenciaCategoria = if (catNormalizada != null) {
-                    piezas.filter { it.categoria.equals(catNormalizada, ignoreCase = true) }
-                } else {
-                    emptyList()
-                }
-
-                if (coincidenciaCategoria.isNotEmpty() && catNormalizada != null) {
-                    categoriaSeleccionada = catNormalizada
-                    avisoSinStockEscaneo =
-                        "No hay stock exacto de \"${consultaInicial ?: categoriaInicial}\". Mostrando categoría $catNormalizada."
-                } else {
-                    // Ni la pieza ni compatibles en esa categoría: mostramos todo el catálogo con aviso claro
-                    categoriaSeleccionada = "Todas"
-                    avisoSinStockEscaneo =
-                        "No hay piezas ni compatibles para \"${consultaInicial ?: categoriaInicial}\" en el mercado ahora mismo. Mostrando catálogo disponible."
-                }
-            }
-            onConsumirFiltroEscaneo()
+        if (piezas.isEmpty() || (consultaInicial.isNullOrBlank() && categoriaInicial.isNullOrBlank())) {
+            return@LaunchedEffect
         }
+
+        val palabras = consultaInicial.orEmpty().lowercase()
+            .split(" ", "/", "-", ",", "(", ")")
+            .map { it.trim() }
+            .filter { it.length >= 3 && it !in STOPWORDS }
+
+        val porTexto = if (palabras.isEmpty()) emptyList() else piezas.filter { p ->
+            val texto = "${p.nombre} ${p.descripcion}".lowercase()
+            palabras.any { it in texto }
+        }
+
+        val ref = consultaInicial ?: categoriaInicial.orEmpty()
+        val catMatch = CATEGORIAS.firstOrNull { it.equals(categoriaInicial?.trim(), ignoreCase = true) }
+        val porCat = if (catMatch == null) emptyList() else piezas.filter {
+            it.categoria.equals(catMatch, ignoreCase = true)
+        }
+
+        when {
+            porTexto.isNotEmpty() -> {
+                filtroEscaneo = porTexto
+                avisoEscaneo = null
+                categoriaSeleccionada = "Todas"
+            }
+            porCat.isNotEmpty() && catMatch != null -> {
+                filtroEscaneo = null
+                categoriaSeleccionada = catMatch
+                avisoEscaneo = "No hay stock exacto de \"$ref\". Mostrando categoría $catMatch."
+            }
+            else -> {
+                filtroEscaneo = null
+                categoriaSeleccionada = "Todas"
+                avisoEscaneo = "No hay piezas ni compatibles para \"$ref\" en el mercado ahora mismo. Mostrando catálogo disponible."
+            }
+        }
+        onConsumirFiltroEscaneo()
     }
 
-    // Lista filtrada (prioriza coincidencias directas del escáner si existen; si no, filtra por categoría)
-    val piezasFiltradas = piezasCoincidentesEscaneo ?: if (categoriaSeleccionada == "Todas") {
-        piezas
-    } else {
-        piezas.filter { it.categoria.equals(categoriaSeleccionada, ignoreCase = true) }
+    // Lista filtrada
+    val piezasFiltradas = remember(piezas, filtroEscaneo, categoriaSeleccionada) {
+        filtroEscaneo ?: if (categoriaSeleccionada == "Todas") piezas
+        else piezas.filter { it.categoria.equals(categoriaSeleccionada, ignoreCase = true) }
     }
 
     Column(
@@ -185,7 +163,7 @@ fun MarketScreen(
                 .fillMaxWidth()
                 .padding(bottom = 14.dp)
         ) {
-            items(categorias) { categoria ->
+            items(CATEGORIAS, key = { it }) { categoria ->
                 val seleccionada = categoria == categoriaSeleccionada
                 Box(
                     modifier = Modifier
@@ -200,10 +178,9 @@ fun MarketScreen(
                             else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
                             shape = RoundedCornerShape(20.dp)
                         )
-                        // Al pulsar, limpia filtros de escaneo, cambia el estado y se filtra la lista automáticamente
+                        // Al pulsar, cambia el estado y se filtra la lista automáticamente
                         .clickable {
-                            piezasCoincidentesEscaneo = null
-                            avisoSinStockEscaneo = null
+                            limpiarFiltrosEscaneo()
                             categoriaSeleccionada = categoria
                         }
                         .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -219,8 +196,8 @@ fun MarketScreen(
             }
         }
 
-        // Aviso cuando la pieza escaneada no está en stock ni tiene compatibles en el mercado
-        if (avisoSinStockEscaneo != null) {
+        // Aviso cuando la pieza escaneada no está ni tiene compatibles en el mercado
+        if (avisoEscaneo != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -237,7 +214,7 @@ fun MarketScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = avisoSinStockEscaneo ?: "",
+                    text = avisoEscaneo.orEmpty(),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
                     modifier = Modifier.weight(1f)
@@ -248,8 +225,7 @@ fun MarketScreen(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable {
-                        piezasCoincidentesEscaneo = null
-                        avisoSinStockEscaneo = null
+                        limpiarFiltrosEscaneo()
                         categoriaSeleccionada = "Todas"
                     }
                 )
@@ -259,7 +235,7 @@ fun MarketScreen(
         // Mensaje de error de saldo insuficiente o fallo de red
         if (mensajeError != null) {
             Text(
-                text = mensajeError ?: "",
+                text = mensajeError.orEmpty(),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(bottom = 10.dp)
@@ -305,18 +281,14 @@ fun MarketScreen(
                                     // Marcar pieza como vendida en Supabase
                                     SupabaseClient.client
                                         .from("piezas_mercado")
-                                        .update({
-                                            set("vendida", true)
-                                        }) {
+                                        .update({ set("vendida", true) }) {
                                             filter { eq("id", pieza.id) }
                                         }
 
                                     // Descontar saldo del usuario en Supabase
                                     SupabaseClient.client
                                         .from("usuarios")
-                                        .update({
-                                            set("saldo", nuevoSaldo)
-                                        }) {
+                                        .update({ set("saldo", nuevoSaldo) }) {
                                             filter { eq("id", usuarioId) }
                                         }
 
@@ -344,147 +316,6 @@ fun MarketScreen(
                         }
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-fun PiezaCard(
-    pieza: PiezaMercado,
-    onComprarClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = 2.dp,
-                shape = RoundedCornerShape(16.dp)
-            )
-            .background(
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(16.dp)
-            )
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                shape = RoundedCornerShape(16.dp)
-            )
-            .padding(16.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Parte superior: Imagen + Datos
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(88.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.secondary),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (!pieza.imagenUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = pieza.imagenUrl,
-                            contentDescription = pieza.nombre,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.DirectionsCar,
-                            contentDescription = pieza.nombre,
-                            tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(40.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(14.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = pieza.categoria.uppercase(),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = pieza.nombre,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = pieza.descripcion,
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = "${pieza.precio}",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "\$ASCP",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(bottom = 1.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "(~${pieza.precio.toInt()} €)",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                            modifier = Modifier.padding(bottom = 1.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Botón Comprar
-            Button(
-                enabled = !pieza.vendida,
-                onClick = onComprarClick,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(42.dp),
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                    disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                )
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.ShoppingCart,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (pieza.vendida) "Vendida" else "Comprar",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                )
             }
         }
     }

@@ -36,14 +36,15 @@ class MainActivity : ComponentActivity() {
                 // Carga el saldo real del usuario desde Supabase al iniciar la app
                 LaunchedEffect(Unit) {
                     try {
-                        val usuarios = SupabaseClient.client
+                        val usuario = SupabaseClient.client
                             .from("usuarios")
                             .select()
                             .decodeList<Usuario>()
+                            .firstOrNull()
 
-                        if (usuarios.isNotEmpty()) {
-                            usuarioId = usuarios.first().id
-                            saldoGlobal = usuarios.first().saldo
+                        if (usuario != null) {
+                            usuarioId = usuario.id
+                            saldoGlobal = usuario.saldo
                         }
                     } catch (e: Exception) {
                         // Si falla la conexión, mantiene el saldo en 0.0
@@ -67,7 +68,7 @@ class MainActivity : ComponentActivity() {
                         navController = navController,
                         saldo = saldoGlobal,
                         usuarioId = usuarioId,
-                        onSaldoChange = { nuevoSaldo -> saldoGlobal = nuevoSaldo },
+                        onSaldoChange = { saldoGlobal = it },
                         modifier = Modifier.padding(innerPadding)
                     )
                 }

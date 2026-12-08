@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -40,14 +39,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.autoscanapp.data.NuevaTransaccion
 import com.example.autoscanapp.data.SupabaseClient
 import com.example.autoscanapp.data.Transaccion
+import com.example.autoscanapp.ui.components.wallet.TransaccionItem
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.coroutines.launch
@@ -78,7 +76,7 @@ fun WalletScreen(
                     }
                     order(column = "fecha", order = Order.DESCENDING)
                 }
-                .decodeList<Transaccion>()
+                .decodeList()
             mensajeError = null
         } catch (e: Exception) {
             mensajeError = "Error al cargar historial: ${e.message}"
@@ -111,9 +109,7 @@ fun WalletScreen(
                 // 1. Actualizar saldo en la tabla usuarios
                 SupabaseClient.client
                     .from("usuarios")
-                    .update({
-                        set("saldo", nuevoSaldo)
-                    }) {
+                    .update({ set("saldo", nuevoSaldo) }) {
                         filter { eq("id", usuarioId) }
                     }
 
@@ -239,11 +235,7 @@ fun WalletScreen(
                     Button(
                         enabled = !procesando,
                         onClick = {
-                            realizarMovimiento(
-                                tipo = "INGRESO",
-                                concepto = "Recarga de saldo",
-                                cantidad = 100.0
-                            )
+                            realizarMovimiento("INGRESO", "Recarga de saldo", 100.0)
                         },
                         modifier = Modifier
                             .weight(1f)
@@ -272,11 +264,7 @@ fun WalletScreen(
                     OutlinedButton(
                         enabled = !procesando,
                         onClick = {
-                            realizarMovimiento(
-                                tipo = "RETIRO",
-                                concepto = "Retiro a cuenta bancaria",
-                                cantidad = 100.0
-                            )
+                            realizarMovimiento("RETIRO", "Retiro a cuenta bancaria", 100.0)
                         },
                         modifier = Modifier
                             .weight(1f)
@@ -306,7 +294,7 @@ fun WalletScreen(
         if (mensajeError != null) {
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = mensajeError ?: "",
+                text = mensajeError.orEmpty(),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -357,76 +345,5 @@ fun WalletScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-fun TransaccionItem(transaccion: Transaccion) {
-    val esIngreso = transaccion.tipo.equals("INGRESO", ignoreCase = true)
-    val colorImporte = if (esIngreso) Color(0xFF16A34A) else MaterialTheme.colorScheme.primary
-    val signo = if (esIngreso) "+" else "-"
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(14.dp)
-            )
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                shape = RoundedCornerShape(14.dp)
-            )
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(colorImporte.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (esIngreso) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
-                    contentDescription = transaccion.tipo,
-                    tint = colorImporte,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column {
-                Text(
-                    text = transaccion.concepto,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = transaccion.tipo.uppercase(),
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.width(8.dp))
-
-        Text(
-            text = "$signo${String.format("%.2f", transaccion.cantidad)} \$ASCP",
-            fontSize = 14.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = colorImporte
-        )
     }
 }

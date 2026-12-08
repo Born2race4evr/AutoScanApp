@@ -37,6 +37,8 @@ fun TopBar(
     saldo: Double = 0.0,
     onProfileClick: () -> Unit = {}
 ) {
+    val saldoFormateado = String.format("%.2f", saldo)
+
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 4.dp
@@ -87,7 +89,7 @@ fun TopBar(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = String.format("%.2f", saldo),
+                        text = saldoFormateado,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -101,7 +103,7 @@ fun TopBar(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "€ ${String.format("%.2f", saldo)}",
+                        text = "€ $saldoFormateado",
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                     )

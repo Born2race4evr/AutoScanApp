@@ -21,15 +21,14 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 
+private val ITEMS_NAV = listOf(
+    Triple("escaner", "Escáner", Icons.Default.CameraAlt),
+    Triple("mercado", "Mercado", Icons.Default.ShoppingCart),
+    Triple("cartera", "Billetera", Icons.Default.Wallet)
+)
+
 @Composable
 fun BottomNavBar(navController: NavController) {
-    // Datos barra inferior
-    val items = listOf(
-        Triple("escaner", "Escáner", Icons.Default.CameraAlt),
-        Triple("mercado", "Mercado", Icons.Default.ShoppingCart),
-        Triple("cartera", "Billetera", Icons.Default.Wallet)
-    )
-
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 8.dp
@@ -52,7 +51,7 @@ fun BottomNavBar(navController: NavController) {
                 val rutaActual = navBackStackEntry?.destination?.route
 
                 // Empezamos a construir la barra inferior haciendo un bucle
-                items.forEach { (ruta, titulo, icono) ->
+                ITEMS_NAV.forEach { (ruta, titulo, icono) ->
                     NavigationBarItem(
                         icon = { Icon(imageVector = icono, contentDescription = titulo) },
                         label = { Text(text = titulo) },
