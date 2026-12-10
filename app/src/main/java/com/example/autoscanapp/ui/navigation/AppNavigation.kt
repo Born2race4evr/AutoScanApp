@@ -10,16 +10,19 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import com.example.autoscanapp.data.PiezaDetectada
+import com.example.autoscanapp.data.Usuario
 import com.example.autoscanapp.ui.screens.MarketScreen
+import com.example.autoscanapp.ui.screens.ProfileScreen
 import com.example.autoscanapp.ui.screens.ScannerScreen
 import com.example.autoscanapp.ui.screens.WalletScreen
 
 @Composable
 fun AppNavigation(
     navController: NavHostController,
-    saldo: Double,
-    usuarioId: String,
+    usuario: Usuario,
+    onUsuarioActualizado: (Usuario) -> Unit,
     onSaldoChange: (Double) -> Unit,
+    onCerrarSesion: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     // Filtro opcional enviado desde el escáner al pulsar "Ver en Market"
@@ -28,6 +31,14 @@ fun AppNavigation(
     fun irAMercado(pieza: PiezaDetectada? = null) {
         filtroEscaneo = pieza
         navController.navigate("mercado") {
+            popUpTo(navController.graph.startDestinationId) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    fun irACartera() {
+        navController.navigate("cartera") {
             popUpTo(navController.graph.startDestinationId) { saveState = true }
             launchSingleTop = true
             restoreState = true
@@ -45,8 +56,8 @@ fun AppNavigation(
 
         composable("mercado") {
             MarketScreen(
-                saldo = saldo,
-                usuarioId = usuarioId,
+                saldo = usuario.saldo,
+                usuarioId = usuario.id,
                 onSaldoChange = onSaldoChange,
                 consultaInicial = filtroEscaneo?.nombre,
                 categoriaInicial = filtroEscaneo?.categoria,
@@ -56,9 +67,18 @@ fun AppNavigation(
 
         composable("cartera") {
             WalletScreen(
-                saldo = saldo,
-                usuarioId = usuarioId,
+                saldo = usuario.saldo,
+                usuarioId = usuario.id,
                 onSaldoChange = onSaldoChange
+            )
+        }
+
+        composable("perfil") {
+            ProfileScreen(
+                usuario = usuario,
+                onUsuarioActualizado = onUsuarioActualizado,
+                onIrACartera = ::irACartera,
+                onCerrarSesion = onCerrarSesion
             )
         }
     }

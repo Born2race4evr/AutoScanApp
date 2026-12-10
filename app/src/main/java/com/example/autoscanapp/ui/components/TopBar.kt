@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,9 +34,17 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun TopBar(
     saldo: Double = 0.0,
+    email: String = "",
     onProfileClick: () -> Unit = {}
 ) {
     val saldoFormateado = String.format("%.2f", saldo)
+    val inicialUsuario = email
+        .substringBefore("@")
+        .trim()
+        .firstOrNull()
+        ?.uppercaseChar()
+        ?.toString()
+        ?: "U"
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -109,25 +116,25 @@ fun TopBar(
                     )
                 }
 
-                // 3. Botón circular de perfil a la derecha
+                // 3. Botón circular de perfil con inicial del correo a la derecha
                 Box(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.background)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
                         .border(
                             width = 1.dp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
                             shape = CircleShape
                         )
                         .clickable { onProfileClick() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Person,
-                        contentDescription = "Perfil",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(20.dp)
+                    Text(
+                        text = inicialUsuario,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }

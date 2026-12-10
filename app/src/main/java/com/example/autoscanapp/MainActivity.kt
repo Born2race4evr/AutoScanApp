@@ -25,7 +25,6 @@ import com.example.autoscanapp.ui.screens.SignUpScreen
 import com.example.autoscanapp.ui.theme.AutoScanAppTheme
 import io.github.jan.supabase.postgrest.from
 
-// Saver personalizado para conservar el objeto Usuario al cambiar modo claro/oscuro o rotar pantalla
 private val UsuarioSaver = listSaver<Usuario?, Any>(
     save = { usuario ->
         if (usuario == null) emptyList()
@@ -57,7 +56,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             AutoScanAppTheme {
-                // Mantiene la sesión activa ante cambios de configuración (modo oscuro/claro)
                 var usuarioActivo by rememberSaveable(stateSaver = UsuarioSaver) {
                     mutableStateOf<Usuario?>(null)
                 }
@@ -65,7 +63,6 @@ class MainActivity : ComponentActivity() {
 
                 val usuario = usuarioActivo
                 if (usuario == null) {
-                    // Flujo de autenticación antes de entrar en la aplicación principal
                     if (mostrandoRegistro) {
                         SignUpScreen(
                             onRegistroExitoso = { nuevoUsuario ->
@@ -108,9 +105,13 @@ class MainActivity : ComponentActivity() {
                         topBar = {
                             TopBar(
                                 saldo = usuario.saldo,
+                                email = usuario.email,
                                 onProfileClick = {
-                                    // De momento cierra sesión al pulsar; en el punto 5 abrirá ProfileScreen
-                                    usuarioActivo = null
+                                    navController.navigate("perfil") {
+                                        popUpTo(navController.graph.startDestinationId) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
                                 }
                             )
                         },
@@ -120,10 +121,15 @@ class MainActivity : ComponentActivity() {
                     ) { innerPadding ->
                         AppNavigation(
                             navController = navController,
-                            saldo = usuario.saldo,
-                            usuarioId = usuario.id,
+                            usuario = usuario,
+                            onUsuarioActualizado = { usuarioEditado ->
+                                usuarioActivo = usuarioEditado
+                            },
                             onSaldoChange = { nuevoSaldo ->
                                 usuarioActivo = usuarioActivo?.copy(saldo = nuevoSaldo)
+                            },
+                            onCerrarSesion = {
+                                usuarioActivo = null
                             },
                             modifier = Modifier.padding(innerPadding)
                         )
