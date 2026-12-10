@@ -126,7 +126,7 @@ fun PiezaCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "\$ASCP",
+                            text = "ALPHA",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,

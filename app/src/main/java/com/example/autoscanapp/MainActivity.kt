@@ -6,13 +6,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.compose.rememberNavController
+import com.example.autoscanapp.data.SupabaseClient
 import com.example.autoscanapp.data.Usuario
 import com.example.autoscanapp.ui.components.BottomNavBar
 import com.example.autoscanapp.ui.components.TopBar
@@ -20,6 +23,7 @@ import com.example.autoscanapp.ui.navigation.AppNavigation
 import com.example.autoscanapp.ui.screens.LoginScreen
 import com.example.autoscanapp.ui.screens.SignUpScreen
 import com.example.autoscanapp.ui.theme.AutoScanAppTheme
+import io.github.jan.supabase.postgrest.from
 
 // Saver personalizado para conservar el objeto Usuario al cambiar modo claro/oscuro o rotar pantalla
 private val UsuarioSaver = listSaver<Usuario?, Any>(
@@ -79,8 +83,26 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 } else {
-                    // Controlador de navegación principal una vez iniciada la sesión
+                    val context = LocalContext.current
                     val navController = rememberNavController()
+
+                    // Sincroniza la wallet del usuario y su saldo real en Ethereum Sepolia al iniciar sesión
+                    LaunchedEffect(usuario.id) {
+                        val wallet = AlphaBlockchainManager.getOrCreateUserWallet(context, usuario.id)
+                        AlphaBlockchainManager.getAlphaBalance(wallet.address).onSuccess { balanceOnChain ->
+                            val saldoReal = balanceOnChain.toDouble()
+                            if (saldoReal != usuario.saldo) {
+                                usuarioActivo = usuario.copy(saldo = saldoReal)
+                                runCatching {
+                                    SupabaseClient.client
+                                        .from("usuarios")
+                                        .update({ set("saldo", saldoReal) }) {
+                                            filter { eq("id", usuario.id) }
+                                        }
+                                }
+                            }
+                        }
+                    }
 
                     Scaffold(
                         topBar = {
@@ -101,7 +123,7 @@ class MainActivity : ComponentActivity() {
                             saldo = usuario.saldo,
                             usuarioId = usuario.id,
                             onSaldoChange = { nuevoSaldo ->
-                                usuarioActivo = usuario.copy(saldo = nuevoSaldo)
+                                usuarioActivo = usuarioActivo?.copy(saldo = nuevoSaldo)
                             },
                             modifier = Modifier.padding(innerPadding)
                         )

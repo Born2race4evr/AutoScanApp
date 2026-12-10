@@ -89,7 +89,7 @@ fun TopBar(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = saldoFormateado,
+                        text = "$saldoFormateado ALPHA",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface

@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,14 +30,42 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.autoscanapp.data.Transaccion
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+// Formatea el timestamptz de Supabase (ej: 2026-12-09T19:15:00+00:00) a fecha legible
+private fun formatearFecha(fechaIso: String?): String {
+    if (fechaIso.isNullOrBlank()) return "Reciente"
+    return try {
+        val fechaLocal = OffsetDateTime.parse(fechaIso)
+            .atZoneSameInstant(ZoneId.systemDefault())
+        fechaLocal.format(DateTimeFormatter.ofPattern("dd/MM/yyyy · HH:mm"))
+    } catch (_: Exception) {
+        fechaIso.take(16).replace("T", " · ")
+    }
+}
 
 @Composable
 fun TransaccionItem(
     transaccion: Transaccion,
     modifier: Modifier = Modifier
 ) {
-    val esIngreso = transaccion.tipo.equals("INGRESO", ignoreCase = true)
-    val colorImporte = if (esIngreso) Color(0xFF16A34A) else MaterialTheme.colorScheme.primary
+    val tipo = transaccion.tipoMovimiento
+    val esIngreso = tipo == "INGRESO"
+    val esCompra = tipo == "COMPRA"
+
+    // Diferenciación visual según tipo de movimiento
+    val colorImporte = when {
+        esIngreso -> Color(0xFF16A34A)
+        esCompra -> Color(0xFFD97706)
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val icono = when {
+        esIngreso -> Icons.Default.ArrowDownward
+        esCompra -> Icons.Outlined.ShoppingBag
+        else -> Icons.Default.ArrowUpward
+    }
     val signo = if (esIngreso) "+" else "-"
 
     Row(
@@ -67,8 +96,8 @@ fun TransaccionItem(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = if (esIngreso) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
-                    contentDescription = transaccion.tipo,
+                    imageVector = icono,
+                    contentDescription = tipo,
                     tint = colorImporte,
                     modifier = Modifier.size(18.dp)
                 )
@@ -86,7 +115,7 @@ fun TransaccionItem(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = transaccion.tipo.uppercase(),
+                    text = "$tipo · ${formatearFecha(transaccion.fecha)}",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
                 )
@@ -96,8 +125,8 @@ fun TransaccionItem(
         Spacer(modifier = Modifier.width(8.dp))
 
         Text(
-            text = "$signo${String.format("%.2f", transaccion.cantidad)} \$ASCP",
-            fontSize = 14.sp,
+            text = "$signo${String.format("%.2f", transaccion.cantidad)} ALPHA",
+            fontSize = 13.sp,
             fontWeight = FontWeight.ExtraBold,
             color = colorImporte
         )

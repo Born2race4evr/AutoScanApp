@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -31,9 +30,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.autoscanapp.AlphaBlockchainManager
 import com.example.autoscanapp.data.NuevaTransaccion
 import com.example.autoscanapp.data.PiezaMercado
 import com.example.autoscanapp.data.SupabaseClient
@@ -48,21 +50,25 @@ private val STOPWORDS = setOf("con", "para", "del", "las", "los", "una", "uno", 
 fun MarketScreen(
     saldo: Double,
     usuarioId: String,
-    onSaldoChange: (Double) -> Unit, // Avisa a MainActivity de que el saldo cambió
+    onSaldoChange: (Double) -> Unit,
     consultaInicial: String? = null,
     categoriaInicial: String? = null,
     onConsumirFiltroEscaneo: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    // Estados locales para los datos de Supabase y filtros
+    val context = LocalContext.current
+    val userWallet = remember(usuarioId) {
+        AlphaBlockchainManager.getOrCreateUserWallet(context, usuarioId)
+    }
+
     var piezas by remember { mutableStateOf<List<PiezaMercado>>(emptyList()) }
     var cargando by remember { mutableStateOf(true) }
-    var mensajeError by remember { mutableStateOf<String?>(null) }
+    var procesandoCompra by remember { mutableStateOf(false) }
+    var mensajeEstado by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var categoriaSeleccionada by remember { mutableStateOf("Todas") }
     var filtroEscaneo by remember { mutableStateOf<List<PiezaMercado>?>(null) }
     var avisoEscaneo by remember { mutableStateOf<String?>(null) }
 
-    // El scope lanza operaciones como comprar al pulsar botones
     val scope = rememberCoroutineScope()
 
     fun limpiarFiltrosEscaneo() {
@@ -70,18 +76,16 @@ fun MarketScreen(
         avisoEscaneo = null
     }
 
-    // Carga inicial desde Supabase
     LaunchedEffect(Unit) {
         try {
             piezas = SupabaseClient.client.from("piezas_mercado").select().decodeList()
         } catch (e: Exception) {
-            mensajeError = "Error al conectar: ${e.message}"
+            mensajeEstado = "Error al conectar: ${e.message}" to false
         } finally {
             cargando = false
         }
     }
 
-    // Aplica el filtro del escáner: primero palabras clave, luego categoría y, si no hay nada, muestra todo con aviso
     LaunchedEffect(piezas, consultaInicial, categoriaInicial) {
         if (piezas.isEmpty() || (consultaInicial.isNullOrBlank() && categoriaInicial.isNullOrBlank())) {
             return@LaunchedEffect
@@ -123,7 +127,6 @@ fun MarketScreen(
         onConsumirFiltroEscaneo()
     }
 
-    // Lista filtrada
     val piezasFiltradas = remember(piezas, filtroEscaneo, categoriaSeleccionada) {
         filtroEscaneo ?: if (categoriaSeleccionada == "Todas") piezas
         else piezas.filter { it.categoria.equals(categoriaSeleccionada, ignoreCase = true) }
@@ -142,7 +145,7 @@ fun MarketScreen(
                 .padding(bottom = 16.dp)
         ) {
             Text(
-                text = "CATÁLOGO OFICIAL",
+                text = "CATÁLOGO OFICIAL • PAGO EN \$ALPHA",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
@@ -178,7 +181,6 @@ fun MarketScreen(
                             else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
                             shape = RoundedCornerShape(20.dp)
                         )
-                        // Al pulsar, cambia el estado y se filtra la lista automáticamente
                         .clickable {
                             limpiarFiltrosEscaneo()
                             categoriaSeleccionada = categoria
@@ -196,7 +198,6 @@ fun MarketScreen(
             }
         }
 
-        // Aviso cuando la pieza escaneada no está ni tiene compatibles en el mercado
         if (avisoEscaneo != null) {
             Row(
                 modifier = Modifier
@@ -232,14 +233,29 @@ fun MarketScreen(
             }
         }
 
-        // Mensaje de error de saldo insuficiente o fallo de red
-        if (mensajeError != null) {
-            Text(
-                text = mensajeError.orEmpty(),
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(bottom = 10.dp)
-            )
+        // Mensaje de progreso, éxito o error en la compra
+        mensajeEstado?.let { (texto, esExito) ->
+            val colorBanner = if (esExito) Color(0xFF16A34A) else MaterialTheme.colorScheme.primary
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colorBanner.copy(alpha = 0.12f))
+                    .border(
+                        width = 1.dp,
+                        color = colorBanner.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = texto,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colorBanner
+                )
+            }
         }
 
         // Lista de piezas
@@ -264,53 +280,75 @@ fun MarketScreen(
                     PiezaCard(
                         pieza = pieza,
                         onComprarClick = {
+                            if (procesandoCompra) return@PiezaCard
+
                             if (usuarioId.isBlank()) {
-                                mensajeError = "Usuario no cargado todavía."
+                                mensajeEstado = "Usuario no cargado todavía." to false
                                 return@PiezaCard
                             }
                             if (saldo < pieza.precio) {
-                                mensajeError = "Saldo insuficiente para comprar ${pieza.nombre}."
+                                mensajeEstado = "Saldo insuficiente para comprar ${pieza.nombre}." to false
                                 return@PiezaCard
                             }
 
                             scope.launch {
-                                mensajeError = null
-                                try {
-                                    val nuevoSaldo = saldo - pieza.precio
+                                procesandoCompra = true
+                                mensajeEstado = "Procesando pago de ${pieza.precio} ALPHA en Sepolia (~15s)..." to true
 
-                                    // Marcar pieza como vendida en Supabase
+                                try {
+                                    // 1. Transferencia real ERC-20 desde el usuario hacia la tesorería de AutoScanApp
+                                    val txResult = AlphaBlockchainManager.payFromUserToTreasury(
+                                        userWallet = userWallet,
+                                        amountAlpha = pieza.precio
+                                    )
+
+                                    val txHash = txResult.getOrElse { error ->
+                                        mensajeEstado = "Pago rechazado en Sepolia: ${error.message}" to false
+                                        procesandoCompra = false
+                                        return@launch
+                                    }
+
+                                    val nuevoSaldo = AlphaBlockchainManager.getAlphaBalance(userWallet.address)
+                                        .map { it.toDouble() }
+                                        .getOrElse { saldo - pieza.precio }
+
+                                    // 2. Marcar pieza como vendida en Supabase
                                     SupabaseClient.client
                                         .from("piezas_mercado")
                                         .update({ set("vendida", true) }) {
                                             filter { eq("id", pieza.id) }
                                         }
 
-                                    // Descontar saldo del usuario en Supabase
+                                    // 3. Descontar saldo del usuario en Supabase
                                     SupabaseClient.client
                                         .from("usuarios")
                                         .update({ set("saldo", nuevoSaldo) }) {
                                             filter { eq("id", usuarioId) }
                                         }
 
-                                    // Registrar la compra en el historial de transacciones
+                                    // 4. Registrar la compra en el historial con el txHash
+                                    val hashCorto = "${txHash.take(8)}...${txHash.takeLast(4)}"
                                     SupabaseClient.client
                                         .from("transacciones")
                                         .insert(
                                             NuevaTransaccion(
                                                 usuarioId = usuarioId,
-                                                tipo = "COMPRA",
-                                                concepto = "Compra: ${pieza.nombre}",
-                                                cantidad = pieza.precio
+                                                concepto = "Compra: ${pieza.nombre} ($hashCorto)",
+                                                cantidad = pieza.precio,
+                                                esIngreso = false
                                             )
                                         )
 
-                                    // Actualizar estado global y lista en pantalla
+                                    // 5. Actualizar estado global y lista en pantalla
                                     onSaldoChange(nuevoSaldo)
                                     piezas = piezas.map {
                                         if (it.id == pieza.id) it.copy(vendida = true) else it
                                     }
+                                    mensajeEstado = "¡Compra confirmada en Sepolia! Hash: $hashCorto" to true
                                 } catch (e: Exception) {
-                                    mensajeError = "No se pudo comprar: ${e.message}"
+                                    mensajeEstado = "Error tras el pago: ${e.message}" to false
+                                } finally {
+                                    procesandoCompra = false
                                 }
                             }
                         }
