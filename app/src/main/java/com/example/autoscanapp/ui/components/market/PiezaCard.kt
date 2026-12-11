@@ -15,7 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material.icons.outlined.AddShoppingCart
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -30,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,7 +43,8 @@ import com.example.autoscanapp.data.PiezaMercado
 @Composable
 fun PiezaCard(
     pieza: PiezaMercado,
-    onComprarClick: () -> Unit,
+    enCarrito: Boolean = false,
+    onToggleCarritoClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var falloImagen by remember(pieza.imagenUrl) { mutableStateOf(false) }
@@ -65,7 +68,6 @@ fun PiezaCard(
             .padding(16.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Parte superior: Imagen por URL (con fallback al icono vectorial técnico) + Datos
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -150,30 +152,35 @@ fun PiezaCard(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Botón Comprar
+            val colorBoton = if (enCarrito) Color(0xFF16A34A) else MaterialTheme.colorScheme.primary
+
             Button(
                 enabled = !pieza.vendida,
-                onClick = onComprarClick,
+                onClick = onToggleCarritoClick,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(42.dp),
                 shape = RoundedCornerShape(12.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    containerColor = colorBoton,
+                    contentColor = Color.White,
                     disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
                     disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
                 )
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.ShoppingCart,
+                    imageVector = if (enCarrito) Icons.Outlined.CheckCircle else Icons.Outlined.AddShoppingCart,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = if (pieza.vendida) "Vendida" else "Comprar",
+                    text = when {
+                        pieza.vendida -> "Vendida"
+                        enCarrito -> "En el carrito (Quitar)"
+                        else -> "Añadir al carrito"
+                    },
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
                 )

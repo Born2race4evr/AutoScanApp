@@ -13,11 +13,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,51 +32,38 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.autoscanapp.AlphaBlockchainManager
-import com.example.autoscanapp.data.NuevaTransaccion
 import com.example.autoscanapp.data.PiezaMercado
 import com.example.autoscanapp.data.SupabaseClient
 import com.example.autoscanapp.ui.components.market.PiezaCard
 import io.github.jan.supabase.postgrest.from
-import kotlinx.coroutines.launch
 
 private val CATEGORIAS = listOf("Todas", "Carrocería", "Llantas", "Motor", "Interior")
 private val STOPWORDS = setOf("con", "para", "del", "las", "los", "una", "uno", "tipo")
 
 @Composable
 fun MarketScreen(
-    saldo: Double,
-    usuarioId: String,
-    onSaldoChange: (Double) -> Unit,
+    carrito: List<PiezaMercado>,
+    onToggleCarrito: (PiezaMercado) -> Unit,
+    onIrACarrito: () -> Unit,
     consultaInicial: String? = null,
     categoriaInicial: String? = null,
     onConsumirFiltroEscaneo: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val userWallet = remember(usuarioId) {
-        AlphaBlockchainManager.getOrCreateUserWallet(context, usuarioId)
-    }
-
     var piezas by remember { mutableStateOf<List<PiezaMercado>>(emptyList()) }
     var cargando by remember { mutableStateOf(true) }
-    var procesandoCompra by remember { mutableStateOf(false) }
     var mensajeEstado by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var categoriaSeleccionada by remember { mutableStateOf("Todas") }
     var filtroEscaneo by remember { mutableStateOf<List<PiezaMercado>?>(null) }
     var avisoEscaneo by remember { mutableStateOf<String?>(null) }
-
-    val scope = rememberCoroutineScope()
 
     fun limpiarFiltrosEscaneo() {
         filtroEscaneo = null
@@ -94,14 +88,12 @@ fun MarketScreen(
         val ref = consultaInicial ?: categoriaInicial.orEmpty()
         val catMatch = CATEGORIAS.firstOrNull { it.equals(categoriaInicial?.trim(), ignoreCase = true) }
 
-        // 1. Acotamos primero al universo de su categoría (si viene informada y existe)
         val poolCategoria = if (catMatch != null) {
             piezas.filter { it.categoria.equals(catMatch, ignoreCase = true) }
         } else {
             piezas
         }
 
-        // 2. Excluimos palabras genéricas de vehículo/material para no arrastrar otras piezas
         val palabrasIgnoradas = STOPWORDS + setOf(
             "lamborghini", "revuelto", "audi", "carbono", "fibra", "deportivo", "oem", "pieza"
         )
@@ -116,7 +108,6 @@ fun MarketScreen(
         }
 
         when {
-            // Coincidencia exacta del componente dentro de su categoría (ej. Faro dentro de Carrocería)
             porTextoEnCategoria.isNotEmpty() -> {
                 filtroEscaneo = porTextoEnCategoria
                 categoriaSeleccionada = catMatch ?: "Todas"
@@ -126,13 +117,11 @@ fun MarketScreen(
                     "Se han encontrado ${porTextoEnCategoria.size} piezas compatibles para \"$ref\"."
                 }
             }
-            // No está ese componente exacto, pero sí hay piezas en su misma categoría
             catMatch != null && poolCategoria.isNotEmpty() -> {
                 filtroEscaneo = null
                 categoriaSeleccionada = catMatch
                 avisoEscaneo = "No hay stock exacto de \"$ref\". Mostrando piezas de $catMatch."
             }
-            // No hay piezas ni en la categoría
             else -> {
                 filtroEscaneo = null
                 categoriaSeleccionada = "Todas"
@@ -147,31 +136,60 @@ fun MarketScreen(
         else piezas.filter { it.categoria.equals(categoriaSeleccionada, ignoreCase = true) }
     }
 
+    val idsEnCarrito = remember(carrito) { carrito.map { it.id }.toSet() }
+    val totalCarrito = remember(carrito) { carrito.sumOf { it.precio } }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        // Cabecera
-        Column(
+        // Cabecera con acceso directo al carrito
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 16.dp)
         ) {
-            Text(
-                text = "CATÁLOGO OFICIAL • PAGO EN \$ALPHA",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "Marketplace de Piezas",
-                fontSize = 24.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onBackground
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "CATÁLOGO OFICIAL • PAGO EN \$ALPHA",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Marketplace de Piezas",
+                    fontSize = 23.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            }
+
+            Button(
+                onClick = onIrACarrito,
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ShoppingCart,
+                    contentDescription = "Ver carrito",
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (carrito.isEmpty()) "Carrito (0)" else "Carrito (${carrito.size}) • ${totalCarrito.toInt()} α",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
         }
 
         // Filtros de categorías horizontales
@@ -248,7 +266,6 @@ fun MarketScreen(
             }
         }
 
-        // Mensaje de progreso, éxito o error en la compra
         mensajeEstado?.let { (texto, esExito) ->
             val colorBanner = if (esExito) Color(0xFF16A34A) else MaterialTheme.colorScheme.primary
             Box(
@@ -273,7 +290,6 @@ fun MarketScreen(
             }
         }
 
-        // Lista de piezas
         if (cargando) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -284,9 +300,9 @@ fun MarketScreen(
         } else {
             LazyColumn(
                 contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 10.dp,
+                    start = 4.dp,
+                    end = 4.dp,
+                    top = 6.dp,
                     bottom = 24.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -294,79 +310,8 @@ fun MarketScreen(
                 items(piezasFiltradas, key = { it.id }) { pieza ->
                     PiezaCard(
                         pieza = pieza,
-                        onComprarClick = {
-                            if (procesandoCompra) return@PiezaCard
-
-                            if (usuarioId.isBlank()) {
-                                mensajeEstado = "Usuario no cargado todavía." to false
-                                return@PiezaCard
-                            }
-                            if (saldo < pieza.precio) {
-                                mensajeEstado = "Saldo insuficiente para comprar ${pieza.nombre}." to false
-                                return@PiezaCard
-                            }
-
-                            scope.launch {
-                                procesandoCompra = true
-                                mensajeEstado = "Firmando orden gasless de ${pieza.precio} ALPHA..." to true
-
-                                try {
-                                    // 1. Firma criptográfica gasless (0 SepoliaETH requeridos)
-                                    val txResult = AlphaBlockchainManager.payFromUserToTreasury(
-                                        userWallet = userWallet,
-                                        amountAlpha = pieza.precio,
-                                        piezaId = pieza.id.toString(),
-                                        fallbackLocalBalance = saldo
-                                    )
-
-                                    val firmaComprobante = txResult.getOrElse { error ->
-                                        mensajeEstado = "Pago rechazado: ${error.message}" to false
-                                        procesandoCompra = false
-                                        return@launch
-                                    }
-
-                                    val nuevoSaldo = (saldo - pieza.precio).coerceAtLeast(0.0)
-
-                                    // 2. Marcar pieza como vendida en Supabase
-                                    SupabaseClient.client
-                                        .from("piezas_mercado")
-                                        .update({ set("vendida", true) }) {
-                                            filter { eq("id", pieza.id) }
-                                        }
-
-                                    // 3. Descontar saldo del usuario en Supabase
-                                    SupabaseClient.client
-                                        .from("usuarios")
-                                        .update({ set("saldo", nuevoSaldo) }) {
-                                            filter { eq("id", usuarioId) }
-                                        }
-
-                                    // 4. Registrar la compra en el historial con el comprobante firmado
-                                    val firmaCorta = "${firmaComprobante.take(8)}...${firmaComprobante.takeLast(4)}"
-                                    SupabaseClient.client
-                                        .from("transacciones")
-                                        .insert(
-                                            NuevaTransaccion(
-                                                usuarioId = usuarioId,
-                                                concepto = "Compra: ${pieza.nombre} ($firmaCorta)",
-                                                cantidad = pieza.precio,
-                                                esIngreso = false
-                                            )
-                                        )
-
-                                    // 5. Actualizar estado global y lista en pantalla
-                                    onSaldoChange(nuevoSaldo)
-                                    piezas = piezas.map {
-                                        if (it.id == pieza.id) it.copy(vendida = true) else it
-                                    }
-                                    mensajeEstado = "¡Compra confirmada! Comprobante: $firmaCorta" to true
-                                } catch (e: Exception) {
-                                    mensajeEstado = "Error tras el pago: ${e.message}" to false
-                                } finally {
-                                    procesandoCompra = false
-                                }
-                            }
-                        }
+                        enCarrito = pieza.id in idsEnCarrito,
+                        onToggleCarritoClick = { onToggleCarrito(pieza) }
                     )
                 }
             }
