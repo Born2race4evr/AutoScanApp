@@ -91,37 +91,52 @@ fun MarketScreen(
             return@LaunchedEffect
         }
 
+        val ref = consultaInicial ?: categoriaInicial.orEmpty()
+        val catMatch = CATEGORIAS.firstOrNull { it.equals(categoriaInicial?.trim(), ignoreCase = true) }
+
+        // 1. Acotamos primero al universo de su categoría (si viene informada y existe)
+        val poolCategoria = if (catMatch != null) {
+            piezas.filter { it.categoria.equals(catMatch, ignoreCase = true) }
+        } else {
+            piezas
+        }
+
+        // 2. Excluimos palabras genéricas de vehículo/material para no arrastrar otras piezas
+        val palabrasIgnoradas = STOPWORDS + setOf(
+            "lamborghini", "revuelto", "audi", "carbono", "fibra", "deportivo", "oem", "pieza"
+        )
         val palabras = consultaInicial.orEmpty().lowercase()
             .split(" ", "/", "-", ",", "(", ")")
             .map { it.trim() }
-            .filter { it.length >= 3 && it !in STOPWORDS }
+            .filter { it.length >= 3 && it !in palabrasIgnoradas }
 
-        val porTexto = if (palabras.isEmpty()) emptyList() else piezas.filter { p ->
+        val porTextoEnCategoria = if (palabras.isEmpty()) emptyList() else poolCategoria.filter { p ->
             val texto = "${p.nombre} ${p.descripcion}".lowercase()
             palabras.any { it in texto }
         }
 
-        val ref = consultaInicial ?: categoriaInicial.orEmpty()
-        val catMatch = CATEGORIAS.firstOrNull { it.equals(categoriaInicial?.trim(), ignoreCase = true) }
-        val porCat = if (catMatch == null) emptyList() else piezas.filter {
-            it.categoria.equals(catMatch, ignoreCase = true)
-        }
-
         when {
-            porTexto.isNotEmpty() -> {
-                filtroEscaneo = porTexto
-                avisoEscaneo = null
-                categoriaSeleccionada = "Todas"
+            // Coincidencia exacta del componente dentro de su categoría (ej. Faro dentro de Carrocería)
+            porTextoEnCategoria.isNotEmpty() -> {
+                filtroEscaneo = porTextoEnCategoria
+                categoriaSeleccionada = catMatch ?: "Todas"
+                avisoEscaneo = if (porTextoEnCategoria.size == 1) {
+                    "Se ha encontrado 1 pieza compatible para \"$ref\"."
+                } else {
+                    "Se han encontrado ${porTextoEnCategoria.size} piezas compatibles para \"$ref\"."
+                }
             }
-            porCat.isNotEmpty() && catMatch != null -> {
+            // No está ese componente exacto, pero sí hay piezas en su misma categoría
+            catMatch != null && poolCategoria.isNotEmpty() -> {
                 filtroEscaneo = null
                 categoriaSeleccionada = catMatch
-                avisoEscaneo = "No hay stock exacto de \"$ref\". Mostrando categoría $catMatch."
+                avisoEscaneo = "No hay stock exacto de \"$ref\". Mostrando piezas de $catMatch."
             }
+            // No hay piezas ni en la categoría
             else -> {
                 filtroEscaneo = null
                 categoriaSeleccionada = "Todas"
-                avisoEscaneo = "No hay piezas ni compatibles para \"$ref\" en el mercado ahora mismo. Mostrando catálogo disponible."
+                avisoEscaneo = "No se han encontrado piezas compatibles para \"$ref\"."
             }
         }
         onConsumirFiltroEscaneo()
@@ -293,24 +308,24 @@ fun MarketScreen(
 
                             scope.launch {
                                 procesandoCompra = true
-                                mensajeEstado = "Procesando pago de ${pieza.precio} ALPHA en Sepolia (~15s)..." to true
+                                mensajeEstado = "Firmando orden gasless de ${pieza.precio} ALPHA..." to true
 
                                 try {
-                                    // 1. Transferencia real ERC-20 desde el usuario hacia la tesorería de AutoScanApp
+                                    // 1. Firma criptográfica gasless (0 SepoliaETH requeridos)
                                     val txResult = AlphaBlockchainManager.payFromUserToTreasury(
                                         userWallet = userWallet,
-                                        amountAlpha = pieza.precio
+                                        amountAlpha = pieza.precio,
+                                        piezaId = pieza.id.toString(),
+                                        fallbackLocalBalance = saldo
                                     )
 
-                                    val txHash = txResult.getOrElse { error ->
-                                        mensajeEstado = "Pago rechazado en Sepolia: ${error.message}" to false
+                                    val firmaComprobante = txResult.getOrElse { error ->
+                                        mensajeEstado = "Pago rechazado: ${error.message}" to false
                                         procesandoCompra = false
                                         return@launch
                                     }
 
-                                    val nuevoSaldo = AlphaBlockchainManager.getAlphaBalance(userWallet.address)
-                                        .map { it.toDouble() }
-                                        .getOrElse { saldo - pieza.precio }
+                                    val nuevoSaldo = (saldo - pieza.precio).coerceAtLeast(0.0)
 
                                     // 2. Marcar pieza como vendida en Supabase
                                     SupabaseClient.client
@@ -326,14 +341,14 @@ fun MarketScreen(
                                             filter { eq("id", usuarioId) }
                                         }
 
-                                    // 4. Registrar la compra en el historial con el txHash
-                                    val hashCorto = "${txHash.take(8)}...${txHash.takeLast(4)}"
+                                    // 4. Registrar la compra en el historial con el comprobante firmado
+                                    val firmaCorta = "${firmaComprobante.take(8)}...${firmaComprobante.takeLast(4)}"
                                     SupabaseClient.client
                                         .from("transacciones")
                                         .insert(
                                             NuevaTransaccion(
                                                 usuarioId = usuarioId,
-                                                concepto = "Compra: ${pieza.nombre} ($hashCorto)",
+                                                concepto = "Compra: ${pieza.nombre} ($firmaCorta)",
                                                 cantidad = pieza.precio,
                                                 esIngreso = false
                                             )
@@ -344,7 +359,7 @@ fun MarketScreen(
                                     piezas = piezas.map {
                                         if (it.id == pieza.id) it.copy(vendida = true) else it
                                     }
-                                    mensajeEstado = "¡Compra confirmada en Sepolia! Hash: $hashCorto" to true
+                                    mensajeEstado = "¡Compra confirmada! Comprobante: $firmaCorta" to true
                                 } catch (e: Exception) {
                                     mensajeEstado = "Error tras el pago: ${e.message}" to false
                                 } finally {

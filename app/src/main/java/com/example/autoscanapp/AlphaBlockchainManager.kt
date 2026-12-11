@@ -13,15 +13,17 @@ import org.web3j.abi.datatypes.Function
 import org.web3j.abi.datatypes.generated.Uint256
 import org.web3j.crypto.Credentials
 import org.web3j.crypto.Keys
+import org.web3j.crypto.Sign
 import org.web3j.protocol.Web3j
 import org.web3j.protocol.core.DefaultBlockParameterName
 import org.web3j.protocol.core.methods.request.Transaction
 import org.web3j.protocol.http.HttpService
 import org.web3j.tx.RawTransactionManager
-import org.web3j.tx.Transfer
 import org.web3j.utils.Convert
+import org.web3j.utils.Numeric
 import java.math.BigDecimal
 import java.math.BigInteger
+import java.nio.ByteBuffer
 import java.security.Security
 
 data class UserWallet(
@@ -35,8 +37,8 @@ object AlphaBlockchainManager {
     private const val SEPOLIA_CHAIN_ID = 11155111L
     private const val PREFS_NAME = "autoscan_alpha_wallets"
 
-    // Wallet oficial de AutoScanApp (Tesorería / Tienda)
-    private const val TREASURY_PRIVATE_KEY = "tu_clave_privada_aqui"
+    private val treasuryPrivateKey: String
+        get() = BuildConfig.TREASURY_PRIVATE_KEY
 
     // Contrato ERC-20 AlphaToken desplegado en Sepolia
     var contractAddress: String = "0x3d9fecc3f7ceebf5e819b31f0b68b0488391766f"
@@ -66,12 +68,9 @@ object AlphaBlockchainManager {
 
     val treasuryAddress: String by lazy {
         setupBouncyCastle()
-        Credentials.create(TREASURY_PRIVATE_KEY).address
+        Credentials.create(treasuryPrivateKey).address
     }
 
-    /**
-     * Obtiene la wallet Ethereum del usuario o la crea y guarda vinculada a su usuarioId.
-     */
     fun getOrCreateUserWallet(context: Context, usuarioId: String): UserWallet {
         setupBouncyCastle()
         val keyPrefix = usuarioId.ifBlank { "default_user" }
@@ -80,15 +79,26 @@ object AlphaBlockchainManager {
         val savedAddress = prefs.getString("${keyPrefix}_address", null)
         val savedPrivateKey = prefs.getString("${keyPrefix}_pk", null)
 
-        if (!savedAddress.isNullOrBlank() && !savedPrivateKey.isNullOrBlank()) {
+        if (!savedAddress.isNullOrBlank() &&
+            !savedPrivateKey.isNullOrBlank() &&
+            savedPrivateKey.removePrefix("0x").length == 64
+        ) {
             return UserWallet(address = savedAddress, privateKey = savedPrivateKey)
         }
+
+        return resetUserWallet(context, usuarioId)
+    }
+
+    fun resetUserWallet(context: Context, usuarioId: String): UserWallet {
+        setupBouncyCastle()
+        val keyPrefix = usuarioId.ifBlank { "default_user" }
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
         val ecKeyPair = Keys.createEcKeyPair()
         val credentials = Credentials.create(ecKeyPair)
         val newWallet = UserWallet(
             address = credentials.address,
-            privateKey = ecKeyPair.privateKey.toString(16)
+            privateKey = Numeric.toHexStringNoPrefixZeroPadded(ecKeyPair.privateKey, 64)
         )
 
         prefs.edit()
@@ -97,28 +107,6 @@ object AlphaBlockchainManager {
             .apply()
 
         return newWallet
-    }
-
-    /**
-     * Comprueba si la wallet del usuario tiene SepoliaETH suficiente para pagar gas.
-     * Si no tiene, la tesorería le transfiere 0.005 SepoliaETH automáticamente.
-     */
-    private suspend fun ensureUserHasGas(userAddress: String) = withContext(Dispatchers.IO) {
-        val ethBalanceWei = web3j.ethGetBalance(userAddress, DefaultBlockParameterName.LATEST)
-            .send()
-            .balance
-        val minRequiredWei = Convert.toWei("0.002", Convert.Unit.ETHER).toBigInteger()
-
-        if (ethBalanceWei < minRequiredWei) {
-            val treasuryCredentials = Credentials.create(TREASURY_PRIVATE_KEY)
-            val txManager = RawTransactionManager(web3j, treasuryCredentials, SEPOLIA_CHAIN_ID)
-            val transfer = Transfer(web3j, txManager)
-            transfer.sendFunds(
-                userAddress,
-                BigDecimal("0.005"),
-                Convert.Unit.ETHER
-            ).send()
-        }
     }
 
     suspend fun getAlphaBalance(walletAddress: String): Result<BigDecimal> = withContext(Dispatchers.IO) {
@@ -161,43 +149,91 @@ object AlphaBlockchainManager {
     }
 
     /**
+     * Pago Gasless (0 SepoliaETH requeridos):
+     * 1. Verifica saldo suficiente (en Sepolia o en el saldo local sincronizado).
+     * 2. Firma criptográficamente (ECDSA personal_sign) la orden de compra con la wallet del usuario.
+     * 3. Devuelve la firma hexadecimal (0x...) como comprobante verificable para Supabase.
+     */
+    suspend fun signGaslessPurchase(
+        userWallet: UserWallet,
+        piezaId: String,
+        amountAlpha: Double,
+        fallbackLocalBalance: Double = 0.0
+    ): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            setupBouncyCastle()
+            if (userWallet.privateKey.isBlank()) {
+                return@withContext Result.failure(Exception("Wallet de usuario no inicializada"))
+            }
+
+            val onChainBalance = getAlphaBalance(userWallet.address)
+                .getOrNull()
+                ?.toDouble() ?: 0.0
+            val availableBalance = maxOf(onChainBalance, fallbackLocalBalance)
+
+            if (availableBalance < amountAlpha) {
+                return@withContext Result.failure(
+                    Exception("Saldo insuficiente ($availableBalance ALPHA disponibles, se requieren $amountAlpha ALPHA)")
+                )
+            }
+
+            val credentials = Credentials.create(userWallet.privateKey)
+            val timestamp = System.currentTimeMillis()
+            val payload = "AutoScanApp|Compra|pieza=$piezaId|precio=$amountAlpha ALPHA|buyer=${userWallet.address}|ts=$timestamp"
+
+            val signatureData = Sign.signPrefixedMessage(payload.toByteArray(Charsets.UTF_8), credentials.ecKeyPair)
+            val signatureBytes = ByteBuffer.allocate(65)
+                .put(signatureData.r)
+                .put(signatureData.s)
+                .put(signatureData.v)
+                .array()
+
+            val signatureHex = Numeric.toHexString(signatureBytes)
+            Result.success(signatureHex)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Mantiene compatibilidad con las llamadas existentes: ejecuta el pago gasless firmado.
+     */
+    suspend fun payFromUserToTreasury(
+        userWallet: UserWallet,
+        amountAlpha: Double,
+        piezaId: String = "marketplace_item",
+        fallbackLocalBalance: Double = 0.0
+    ): Result<String> {
+        return signGaslessPurchase(
+            userWallet = userWallet,
+            piezaId = piezaId,
+            amountAlpha = amountAlpha,
+            fallbackLocalBalance = fallbackLocalBalance
+        )
+    }
+
+    /**
      * Ingreso (Faucet / Recarga): Tesorería -> Wallet del usuario
      */
     suspend fun depositToUser(userAddress: String, amountAlpha: Double): Result<String> {
         return transferAlpha(
             toAddress = userAddress,
             amountAlpha = BigDecimal.valueOf(amountAlpha),
-            senderPrivateKey = TREASURY_PRIVATE_KEY,
-            fundGasForSender = false
-        )
-    }
-
-    /**
-     * Pago o Retiro: Wallet del usuario -> Tesorería (Tienda AutoScanApp)
-     */
-    suspend fun payFromUserToTreasury(userWallet: UserWallet, amountAlpha: Double): Result<String> {
-        return transferAlpha(
-            toAddress = treasuryAddress,
-            amountAlpha = BigDecimal.valueOf(amountAlpha),
-            senderPrivateKey = userWallet.privateKey,
-            fundGasForSender = true
+            senderPrivateKey = treasuryPrivateKey
         )
     }
 
     suspend fun transferAlpha(
         toAddress: String,
         amountAlpha: BigDecimal,
-        senderPrivateKey: String = TREASURY_PRIVATE_KEY,
-        fundGasForSender: Boolean = false
+        senderPrivateKey: String = treasuryPrivateKey
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
             setupBouncyCastle()
-            val senderCredentials = Credentials.create(senderPrivateKey)
-
-            if (fundGasForSender) {
-                ensureUserHasGas(senderCredentials.address)
+            if (senderPrivateKey.isBlank()) {
+                return@withContext Result.failure(Exception("Clave privada no configurada"))
             }
-
+            val senderCredentials = Credentials.create(senderPrivateKey)
             val amountInWei = Convert.toWei(amountAlpha, Convert.Unit.ETHER).toBigInteger()
 
             val function = Function(

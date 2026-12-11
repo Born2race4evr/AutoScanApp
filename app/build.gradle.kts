@@ -31,6 +31,11 @@ android {
             "GEMINI_API_KEY",
             "\"${properties.getProperty("GEMINI_API_KEY", "")}\""
         )
+        buildConfigField(
+            "String",
+            "TREASURY_PRIVATE_KEY",
+            "\"${properties.getProperty("TREASURY_PRIVATE_KEY", "")}\""
+        )
     }
 
     buildTypes {

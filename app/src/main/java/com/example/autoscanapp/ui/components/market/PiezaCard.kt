@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -23,6 +22,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +44,8 @@ fun PiezaCard(
     onComprarClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var falloImagen by remember(pieza.imagenUrl) { mutableStateOf(false) }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -60,7 +65,7 @@ fun PiezaCard(
             .padding(16.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Parte superior: Imagen + Datos
+            // Parte superior: Imagen por URL (con fallback al icono vectorial técnico) + Datos
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -72,19 +77,19 @@ fun PiezaCard(
                         .background(MaterialTheme.colorScheme.secondary),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (!pieza.imagenUrl.isNullOrBlank()) {
+                    if (!pieza.imagenUrl.isNullOrBlank() && !falloImagen) {
                         AsyncImage(
                             model = pieza.imagenUrl,
                             contentDescription = pieza.nombre,
                             contentScale = ContentScale.Crop,
+                            onError = { falloImagen = true },
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
-                        Icon(
-                            imageVector = Icons.Default.DirectionsCar,
-                            contentDescription = pieza.nombre,
+                        PiezaVectorIcon(
+                            pieza = pieza,
                             tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(46.dp)
                         )
                     }
                 }

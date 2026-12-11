@@ -46,6 +46,7 @@ import com.example.autoscanapp.AlphaBlockchainManager
 import com.example.autoscanapp.data.NuevaTransaccion
 import com.example.autoscanapp.data.SupabaseClient
 import com.example.autoscanapp.data.Transaccion
+import com.example.autoscanapp.data.Usuario
 import com.example.autoscanapp.ui.components.wallet.TransaccionItem
 import com.example.autoscanapp.ui.components.wallet.WalletOperacionCard
 import io.github.jan.supabase.postgrest.from
@@ -75,21 +76,16 @@ fun WalletScreen(
 
     val scope = rememberCoroutineScope()
 
-    // Sincroniza saldo on-chain (Sepolia) -> UI y Supabase
-    suspend fun sincronizarSaldoBlockchain() {
-        AlphaBlockchainManager.getAlphaBalance(userWallet.address).onSuccess { balanceOnChain ->
-            val saldoReal = balanceOnChain.toDouble()
-            if (saldoReal != saldo) {
-                onSaldoChange(saldoReal)
-            }
-            if (usuarioId.isNotBlank()) {
-                runCatching {
-                    SupabaseClient.client
-                        .from("usuarios")
-                        .update({ set("saldo", saldoReal) }) {
-                            filter { eq("id", usuarioId) }
-                        }
-                }
+    // Sincroniza el saldo actualizado desde Supabase (respeta recargas Sepolia y compras gasless)
+    suspend fun sincronizarSaldoCuenta() {
+        if (usuarioId.isBlank()) return
+        runCatching {
+            val usuarioDb = SupabaseClient.client
+                .from("usuarios")
+                .select { filter { eq("id", usuarioId) } }
+                .decodeSingle<Usuario>()
+            if (usuarioDb.saldo != saldo) {
+                onSaldoChange(usuarioDb.saldo)
             }
         }
     }
@@ -115,11 +111,11 @@ fun WalletScreen(
     }
 
     LaunchedEffect(usuarioId) {
-        sincronizarSaldoBlockchain()
+        sincronizarSaldoCuenta()
         cargarTransacciones()
     }
 
-    // Ejecuta ingreso o retiro real en Sepolia + registro en Supabase
+    // Ejecuta ingreso o retiro y actualiza saldo en Supabase
     fun realizarMovimiento(esIngreso: Boolean, concepto: String, cantidad: Double) {
         if (usuarioId.isBlank()) {
             mensajeFeedback = "Usuario no cargado todavía." to false
@@ -135,15 +131,20 @@ fun WalletScreen(
             mensajeFeedback = if (esIngreso) {
                 "Enviando ${String.format("%.2f", cantidad)} ALPHA desde Sepolia..." to true
             } else {
-                "Confirmando retiro en Sepolia (puede tardar ~15s)..." to true
+                "Firmando retiro de ${String.format("%.2f", cantidad)} ALPHA..." to true
             }
 
             try {
-                // 1. Ejecutar transacción real en Ethereum Sepolia
+                // 1. Ejecutar depósito on-chain o firma gasless de retiro
                 val txResult = if (esIngreso) {
                     AlphaBlockchainManager.depositToUser(userWallet.address, cantidad)
                 } else {
-                    AlphaBlockchainManager.payFromUserToTreasury(userWallet, cantidad)
+                    AlphaBlockchainManager.payFromUserToTreasury(
+                        userWallet = userWallet,
+                        amountAlpha = cantidad,
+                        piezaId = "retiro_wallet",
+                        fallbackLocalBalance = saldo
+                    )
                 }
 
                 val txHash = txResult.getOrElse { error ->
@@ -152,10 +153,8 @@ fun WalletScreen(
                     return@launch
                 }
 
-                // 2. Consultar saldo actualizado on-chain (o calcular fallback)
-                val nuevoSaldo = AlphaBlockchainManager.getAlphaBalance(userWallet.address)
-                    .map { it.toDouble() }
-                    .getOrElse { if (esIngreso) saldo + cantidad else saldo - cantidad }
+                // 2. Calcular nuevo saldo respetando las operaciones gasless previas
+                val nuevoSaldo = (if (esIngreso) saldo + cantidad else saldo - cantidad).coerceAtLeast(0.0)
 
                 // 3. Actualizar saldo en Supabase
                 SupabaseClient.client
@@ -164,7 +163,7 @@ fun WalletScreen(
                         filter { eq("id", usuarioId) }
                     }
 
-                // 4. Registrar movimiento con hash de transacción
+                // 4. Registrar movimiento con hash/firma de comprobante
                 val hashCorto = "${txHash.take(8)}...${txHash.takeLast(4)}"
                 SupabaseClient.client
                     .from("transacciones")
@@ -182,7 +181,7 @@ fun WalletScreen(
                 cargarTransacciones()
 
                 val accion = if (esIngreso) "Ingreso" else "Retiro"
-                mensajeFeedback = "$accion de ${String.format("%.2f", cantidad)} ALPHA confirmado en Sepolia." to true
+                mensajeFeedback = "$accion de ${String.format("%.2f", cantidad)} ALPHA confirmado." to true
             } catch (e: Exception) {
                 mensajeFeedback = "Error en la operación: ${e.message}" to false
             } finally {
@@ -245,14 +244,14 @@ fun WalletScreen(
                 onClick = {
                     mensajeFeedback = null
                     scope.launch {
-                        sincronizarSaldoBlockchain()
+                        sincronizarSaldoCuenta()
                         cargarTransacciones(mostrarLoader = true)
                     }
                 }
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Refresh,
-                    contentDescription = "Sincronizar blockchain y movimientos",
+                    contentDescription = "Sincronizar saldo y movimientos",
                     tint = MaterialTheme.colorScheme.onBackground
                 )
             }

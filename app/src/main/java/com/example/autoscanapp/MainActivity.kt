@@ -83,20 +83,17 @@ class MainActivity : ComponentActivity() {
                     val context = LocalContext.current
                     val navController = rememberNavController()
 
-                    // Sincroniza la wallet del usuario y su saldo real en Ethereum Sepolia al iniciar sesión
+                    // Inicializa la wallet local y sincroniza el saldo guardado en Supabase
                     LaunchedEffect(usuario.id) {
-                        val wallet = AlphaBlockchainManager.getOrCreateUserWallet(context, usuario.id)
-                        AlphaBlockchainManager.getAlphaBalance(wallet.address).onSuccess { balanceOnChain ->
-                            val saldoReal = balanceOnChain.toDouble()
-                            if (saldoReal != usuario.saldo) {
-                                usuarioActivo = usuario.copy(saldo = saldoReal)
-                                runCatching {
-                                    SupabaseClient.client
-                                        .from("usuarios")
-                                        .update({ set("saldo", saldoReal) }) {
-                                            filter { eq("id", usuario.id) }
-                                        }
-                                }
+                        AlphaBlockchainManager.getOrCreateUserWallet(context, usuario.id)
+                        runCatching {
+                            val usuarioDb = SupabaseClient.client
+                                .from("usuarios")
+                                .select { filter { eq("id", usuario.id) } }
+                                .decodeSingle<Usuario>()
+
+                            if (usuarioDb.saldo != usuario.saldo) {
+                                usuarioActivo = usuario.copy(saldo = usuarioDb.saldo)
                             }
                         }
                     }
