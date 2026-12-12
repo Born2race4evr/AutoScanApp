@@ -35,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -47,6 +46,9 @@ import com.example.autoscanapp.data.NuevaTransaccion
 import com.example.autoscanapp.data.SupabaseClient
 import com.example.autoscanapp.data.Transaccion
 import com.example.autoscanapp.data.Usuario
+import com.example.autoscanapp.ui.components.EstadoBanner
+import com.example.autoscanapp.ui.components.fmt2
+import com.example.autoscanapp.ui.components.wallet.DetalleTransaccionDialog
 import com.example.autoscanapp.ui.components.wallet.TransaccionItem
 import com.example.autoscanapp.ui.components.wallet.WalletOperacionCard
 import io.github.jan.supabase.postgrest.from
@@ -64,6 +66,8 @@ fun WalletScreen(
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+
     val userWallet = remember(usuarioId) {
         AlphaBlockchainManager.getOrCreateUserWallet(context, usuarioId)
     }
@@ -73,10 +77,9 @@ fun WalletScreen(
     var cargando by remember { mutableStateOf(true) }
     var procesando by remember { mutableStateOf(false) }
     var mensajeFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var transaccionSeleccionada by remember { mutableStateOf<Transaccion?>(null) }
 
-    val scope = rememberCoroutineScope()
-
-    // Sincroniza el saldo actualizado desde Supabase (respeta recargas Sepolia y compras gasless)
+    /** Sincroniza el saldo real del usuario desde Supabase. */
     suspend fun sincronizarSaldoCuenta() {
         if (usuarioId.isBlank()) return
         runCatching {
@@ -90,7 +93,7 @@ fun WalletScreen(
         }
     }
 
-    // Recarga el historial desde Supabase ordenado por fecha descendente
+    /** Recarga el historial completo de movimientos ordenado por fecha descendente. */
     suspend fun cargarTransacciones(mostrarLoader: Boolean = false) {
         if (mostrarLoader) cargando = true
         try {
@@ -115,27 +118,27 @@ fun WalletScreen(
         cargarTransacciones()
     }
 
-    // Ejecuta ingreso o retiro y actualiza saldo en Supabase
+    /** Ejecuta ingresos o retiros on-chain/gasless y sincroniza el historial en Supabase. */
     fun realizarMovimiento(esIngreso: Boolean, concepto: String, cantidad: Double) {
         if (usuarioId.isBlank()) {
             mensajeFeedback = "Usuario no cargado todavía." to false
             return
         }
         if (!esIngreso && saldo < cantidad) {
-            mensajeFeedback = "Saldo insuficiente para retirar ${String.format("%.2f", cantidad)} ALPHA." to false
+            mensajeFeedback = "Saldo insuficiente para retirar ${cantidad.fmt2()} ALPHA." to false
             return
         }
 
         scope.launch {
             procesando = true
             mensajeFeedback = if (esIngreso) {
-                "Enviando ${String.format("%.2f", cantidad)} ALPHA desde Sepolia..." to true
+                "Enviando ${cantidad.fmt2()} ALPHA desde Sepolia..." to true
             } else {
-                "Firmando retiro de ${String.format("%.2f", cantidad)} ALPHA..." to true
+                "Firmando retiro de ${cantidad.fmt2()} ALPHA..." to true
             }
 
             try {
-                // 1. Ejecutar depósito on-chain o firma gasless de retiro
+                // 1. Ejecutar transacción blockchain (depósito desde tesorería o retiro gasless)
                 val txResult = if (esIngreso) {
                     AlphaBlockchainManager.depositToUser(userWallet.address, cantidad)
                 } else {
@@ -149,21 +152,18 @@ fun WalletScreen(
 
                 val txHash = txResult.getOrElse { error ->
                     mensajeFeedback = "Error Blockchain: ${error.message}" to false
-                    procesando = false
                     return@launch
                 }
 
-                // 2. Calcular nuevo saldo respetando las operaciones gasless previas
+                // 2. Actualizar saldo del usuario en Supabase
                 val nuevoSaldo = (if (esIngreso) saldo + cantidad else saldo - cantidad).coerceAtLeast(0.0)
-
-                // 3. Actualizar saldo en Supabase
                 SupabaseClient.client
                     .from("usuarios")
                     .update({ set("saldo", nuevoSaldo) }) {
                         filter { eq("id", usuarioId) }
                     }
 
-                // 4. Registrar movimiento con hash/firma de comprobante
+                // 3. Registrar movimiento con hash de comprobante
                 val hashCorto = "${txHash.take(8)}...${txHash.takeLast(4)}"
                 SupabaseClient.client
                     .from("transacciones")
@@ -176,12 +176,12 @@ fun WalletScreen(
                         )
                     )
 
-                // 5. Refrescar estado global e historial
+                // 4. Refrescar interfaz
                 onSaldoChange(nuevoSaldo)
                 cargarTransacciones()
 
                 val accion = if (esIngreso) "Ingreso" else "Retiro"
-                mensajeFeedback = "$accion de ${String.format("%.2f", cantidad)} ALPHA confirmado." to true
+                mensajeFeedback = "$accion de ${cantidad.fmt2()} ALPHA confirmado." to true
             } catch (e: Exception) {
                 mensajeFeedback = "Error en la operación: ${e.message}" to false
             } finally {
@@ -190,6 +190,7 @@ fun WalletScreen(
         }
     }
 
+    // Lista filtrada según la pestaña seleccionada
     val transaccionesFiltradas = remember(transacciones, filtroSeleccionado) {
         when (filtroSeleccionado) {
             "Ingresos" -> transacciones.filter { it.tipoMovimiento == "INGRESO" }
@@ -199,13 +200,21 @@ fun WalletScreen(
         }
     }
 
+    // Diálogo modal con los detalles completos del movimiento pulsado
+    transaccionSeleccionada?.let { movimiento ->
+        DetalleTransaccionDialog(
+            transaccion = movimiento,
+            onDismiss = { transaccionSeleccionada = null }
+        )
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        // Cabecera con wallet del usuario y recarga manual
+        // Cabecera con dirección Ethereum copiable y botón de recarga
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -257,7 +266,7 @@ fun WalletScreen(
             }
         }
 
-        // Tarjeta de saldo y operaciones personalizadas
+        // Tarjeta de saldo y formulario de ingreso/retiro
         WalletOperacionCard(
             saldo = saldo,
             procesando = procesando,
@@ -265,34 +274,11 @@ fun WalletScreen(
             onValidacionError = { error -> mensajeFeedback = error to false }
         )
 
-        // Banner de feedback tras completar o fallar una operación
-        mensajeFeedback?.let { (texto, esExito) ->
-            val colorFeedback = if (esExito) Color(0xFF16A34A) else MaterialTheme.colorScheme.primary
-            Spacer(modifier = Modifier.height(10.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colorFeedback.copy(alpha = 0.12f))
-                    .border(
-                        width = 1.dp,
-                        color = colorFeedback.copy(alpha = 0.35f),
-                        shape = RoundedCornerShape(10.dp)
-                    )
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                Text(
-                    text = texto,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colorFeedback
-                )
-            }
-        }
+        EstadoBanner(estado = mensajeFeedback, modifier = Modifier.padding(top = 10.dp))
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Título y chips de filtrado del historial
+        // Título y filtros del historial
         Text(
             text = "Historial de movimientos",
             fontSize = 16.sp,
@@ -369,7 +355,10 @@ fun WalletScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(transaccionesFiltradas, key = { it.id }) { transaccion ->
-                        TransaccionItem(transaccion = transaccion)
+                        TransaccionItem(
+                            transaccion = transaccion,
+                            onClick = { transaccionSeleccionada = transaccion }
+                        )
                     }
                 }
             }

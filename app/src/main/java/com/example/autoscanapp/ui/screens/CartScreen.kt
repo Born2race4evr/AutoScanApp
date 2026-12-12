@@ -1,7 +1,6 @@
 package com.example.autoscanapp.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,8 +34,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -45,15 +42,16 @@ import com.example.autoscanapp.AlphaBlockchainManager
 import com.example.autoscanapp.data.NuevaTransaccion
 import com.example.autoscanapp.data.PiezaMercado
 import com.example.autoscanapp.data.SupabaseClient
+import com.example.autoscanapp.data.alphaToEur
+import com.example.autoscanapp.data.calcularCashbackAlpha
+import com.example.autoscanapp.ui.components.EstadoBanner
 import com.example.autoscanapp.ui.components.cart.CardPaymentDialog
 import com.example.autoscanapp.ui.components.cart.CartCheckoutCard
 import com.example.autoscanapp.ui.components.cart.CartItemRow
 import com.example.autoscanapp.ui.components.cart.MetodoPago
+import com.example.autoscanapp.ui.components.fmt2
 import io.github.jan.supabase.postgrest.from
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
-
-private const val CASHBACK_RATIO = 0.15
 
 @Composable
 fun CartScreen(
@@ -67,119 +65,125 @@ fun CartScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    // Wallet local del usuario para firmar transacciones gasless en Sepolia
     val userWallet = remember(usuarioId) {
         AlphaBlockchainManager.getOrCreateUserWallet(context, usuarioId)
     }
-    val scope = rememberCoroutineScope()
 
     var metodoPago by remember { mutableStateOf(MetodoPago.CRIPTO_ALPHA) }
-    var mostrarPasarelaTarjeta by remember { mutableStateOf(false) }
+    var mostrarPasarela by remember { mutableStateOf(false) }
     var procesando by remember { mutableStateOf(false) }
-    var mensajeEstado by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var estado by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
 
+    // Cálculos reactivos del importe total y recompensa
     val totalAlpha = remember(carrito) { carrito.sumOf { it.precio } }
-    val cashbackAlpha = remember(totalAlpha) {
-        ((totalAlpha * CASHBACK_RATIO) * 100.0).roundToInt() / 100.0
-    }
+    val totalEuros = remember(totalAlpha) { alphaToEur(totalAlpha) }
+    val cashbackAlpha = remember(totalAlpha) { calcularCashbackAlpha(totalAlpha) }
 
-    suspend fun ejecutarPagoCripto() {
-        procesando = true
-        try {
-            val idsComprados = carrito.map { it.id.toString() }.toSet()
-            val nuevoSaldo = (saldo - totalAlpha).coerceAtLeast(0.0)
+    /**
+     * Marca las piezas como vendidas en Supabase, guarda los movimientos en el historial
+     * y actualiza el saldo final del usuario.
+     */
+    suspend fun registrarPedidoEnSupabase(
+        nuevoSaldo: Double,
+        esTarjeta: Boolean,
+        referenciaPago: String
+    ) {
+        for (pieza in carrito) {
+            // 1. Marcar pieza como vendida en el catálogo
+            SupabaseClient.client.from("piezas_mercado")
+                .update({ set("vendida", true) }) {
+                    filter { eq("id", pieza.id) }
+                }
 
-            mensajeEstado = "Firmando orden gasless por ${String.format("%.2f", totalAlpha)} ALPHA..." to true
-            val idsConcatenados = carrito.joinToString(",") { it.id.toString() }
-            val txResult = AlphaBlockchainManager.payFromUserToTreasury(
-                userWallet = userWallet,
-                amountAlpha = totalAlpha,
-                piezaId = idsConcatenados,
-                fallbackLocalBalance = saldo
+            // 2. Registrar el movimiento de compra
+            val conceptoCompra = if (esTarjeta) {
+                "Compra tarjeta ••••$referenciaPago: ${pieza.nombre} (${alphaToEur(pieza.precio).fmt2()} €)"
+            } else {
+                "Compra: ${pieza.nombre} ($referenciaPago)"
+            }
+            SupabaseClient.client.from("transacciones").insert(
+                NuevaTransaccion(
+                    usuarioId = usuarioId,
+                    concepto = conceptoCompra,
+                    cantidad = pieza.precio,
+                    esIngreso = false
+                )
             )
-            val firma = txResult.getOrElse { error ->
-                mensajeEstado = "Pago rechazado: ${error.message}" to false
-                return
-            }
-            val firmaCorta = "${firma.take(8)}...${firma.takeLast(4)}"
 
-            for (pieza in carrito) {
-                SupabaseClient.client.from("piezas_mercado")
-                    .update({ set("vendida", true) }) { filter { eq("id", pieza.id) } }
-                SupabaseClient.client.from("transacciones").insert(
-                    NuevaTransaccion(
-                        usuarioId = usuarioId,
-                        concepto = "Compra: ${pieza.nombre} ($firmaCorta)",
-                        cantidad = pieza.precio,
-                        esIngreso = false
-                    )
-                )
-            }
-            SupabaseClient.client.from("usuarios")
-                .update({ set("saldo", nuevoSaldo) }) { filter { eq("id", usuarioId) } }
-
-            onCompraCompletada(nuevoSaldo, idsComprados)
-            mensajeEstado = "¡Compra en \$ALPHA confirmada! ($firmaCorta)" to true
-        } catch (e: Exception) {
-            mensajeEstado = "Error al procesar el pedido: ${e.message}" to false
-        } finally {
-            procesando = false
-        }
-    }
-
-    suspend fun ejecutarPagoTarjeta(ultimosCuatro: String) {
-        procesando = true
-        try {
-            val idsComprados = carrito.map { it.id.toString() }.toSet()
-            val nuevoSaldo = saldo + cashbackAlpha
-
-            mensajeEstado = "Autorizando tarjeta •••• $ultimosCuatro (${String.format("%.2f", totalAlpha)} €)..." to true
-
-            for (pieza in carrito) {
-                val recompensaPieza = ((pieza.precio * CASHBACK_RATIO) * 100.0).roundToInt() / 100.0
-
-                SupabaseClient.client.from("piezas_mercado")
-                    .update({ set("vendida", true) }) { filter { eq("id", pieza.id) } }
-
-                // 1. Registro de la compra realizada con tarjeta (aparece en Compras y cuenta en Pedidos)
-                SupabaseClient.client.from("transacciones").insert(
-                    NuevaTransaccion(
-                        usuarioId = usuarioId,
-                        concepto = "Compra tarjeta ••••$ultimosCuatro: ${pieza.nombre} (${pieza.precio} €)",
-                        cantidad = pieza.precio,
-                        esIngreso = false
-                    )
-                )
-
-                // 2. Registro del ingreso de cashback en $ALPHA (aparece en Ingresos)
+            // 3. Si pagó con tarjeta, registrar también el ingreso de cashback en $ALPHA
+            if (esTarjeta) {
                 SupabaseClient.client.from("transacciones").insert(
                     NuevaTransaccion(
                         usuarioId = usuarioId,
                         concepto = "Cashback compra €: ${pieza.nombre}",
-                        cantidad = recompensaPieza,
+                        cantidad = calcularCashbackAlpha(pieza.precio),
                         esIngreso = true
                     )
                 )
             }
-            SupabaseClient.client.from("usuarios")
-                .update({ set("saldo", nuevoSaldo) }) { filter { eq("id", usuarioId) } }
+        }
 
-            onCompraCompletada(nuevoSaldo, idsComprados)
-            mensajeEstado = "¡Pago aprobado (•••• $ultimosCuatro)! Recibiste +${String.format("%.2f", cashbackAlpha)} ALPHA" to true
+        // 4. Actualizar saldo del usuario en la base de datos y notificar a la app
+        SupabaseClient.client.from("usuarios")
+            .update({ set("saldo", nuevoSaldo) }) {
+                filter { eq("id", usuarioId) }
+            }
+
+        val idsComprados = carrito.map { it.id.toString() }.toSet()
+        onCompraCompletada(nuevoSaldo, idsComprados)
+    }
+
+    /** Ejecuta el cobro en cripto ($ALPHA) o tras aprobar la pasarela de tarjeta (€). */
+    suspend fun procesarPago(ultimosCuatroTarjeta: String? = null) {
+        procesando = true
+        try {
+            if (ultimosCuatroTarjeta == null) {
+                // Flujo 1: Pago gasless con $ALPHA
+                estado = "Firmando orden gasless por ${totalAlpha.fmt2()} ALPHA..." to true
+
+                val idsConcatenados = carrito.joinToString(",") { it.id.toString() }
+                val firma = AlphaBlockchainManager.payFromUserToTreasury(
+                    userWallet = userWallet,
+                    amountAlpha = totalAlpha,
+                    piezaId = idsConcatenados,
+                    fallbackLocalBalance = saldo
+                ).getOrElse { error ->
+                    estado = "Pago rechazado: ${error.message}" to false
+                    return
+                }
+
+                val firmaCorta = "${firma.take(8)}...${firma.takeLast(4)}"
+                val nuevoSaldo = (saldo - totalAlpha).coerceAtLeast(0.0)
+
+                registrarPedidoEnSupabase(nuevoSaldo, esTarjeta = false, referenciaPago = firmaCorta)
+                estado = "¡Compra en \$ALPHA confirmada! ($firmaCorta)" to true
+            } else {
+                // Flujo 2: Pago con dinero real (€) + acreditación de cashback
+                estado = "Autorizando tarjeta •••• $ultimosCuatroTarjeta (${totalEuros.fmt2()} €)..." to true
+                val nuevoSaldo = saldo + cashbackAlpha
+
+                registrarPedidoEnSupabase(nuevoSaldo, esTarjeta = true, referenciaPago = ultimosCuatroTarjeta)
+                estado = "¡Pago aprobado (•••• $ultimosCuatroTarjeta)! Recibiste +${cashbackAlpha.fmt2()} ALPHA" to true
+            }
         } catch (e: Exception) {
-            mensajeEstado = "Error en la pasarela: ${e.message}" to false
+            estado = "Error al procesar el pedido: ${e.message}" to false
         } finally {
             procesando = false
         }
     }
 
-    if (mostrarPasarelaTarjeta) {
+    // Diálogo modal de pasarela bancaria cuando se elige pagar con dinero real
+    if (mostrarPasarela) {
         CardPaymentDialog(
-            totalEuros = totalAlpha,
+            totalEuros = totalEuros,
             cashbackAlpha = cashbackAlpha,
-            onDismiss = { mostrarPasarelaTarjeta = false },
+            onDismiss = { mostrarPasarela = false },
             onPagoAutorizado = { ultimosCuatro ->
-                mostrarPasarelaTarjeta = false
-                scope.launch { ejecutarPagoTarjeta(ultimosCuatro) }
+                mostrarPasarela = false
+                scope.launch { procesarPago(ultimosCuatro) }
             }
         )
     }
@@ -190,6 +194,7 @@ fun CartScreen(
             .background(MaterialTheme.colorScheme.background)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
+        // Cabecera de navegación y botón para vaciar carrito
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -204,6 +209,7 @@ fun CartScreen(
                 )
             }
             Spacer(modifier = Modifier.width(4.dp))
+
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "REVISIÓN DE PEDIDO • CHECKOUT",
@@ -218,11 +224,12 @@ fun CartScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
             }
+
             if (carrito.isNotEmpty() && !procesando) {
                 OutlinedButton(
                     onClick = {
                         onVaciarCarrito()
-                        mensajeEstado = null
+                        estado = null
                     },
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
@@ -237,27 +244,11 @@ fun CartScreen(
             }
         }
 
-        mensajeEstado?.let { (texto, esExito) ->
-            val colorBanner = if (esExito) Color(0xFF16A34A) else MaterialTheme.colorScheme.primary
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colorBanner.copy(alpha = 0.12f))
-                    .border(1.dp, colorBanner.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-            ) {
-                Text(
-                    text = texto,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colorBanner
-                )
-            }
-        }
+        // Banner de estado de la operación
+        EstadoBanner(estado = estado, modifier = Modifier.padding(bottom = 12.dp))
 
         if (carrito.isEmpty()) {
+            // Vista cuando el carrito está vacío
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -297,6 +288,7 @@ fun CartScreen(
                 }
             }
         } else {
+            // Lista de piezas seleccionadas
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -311,6 +303,7 @@ fun CartScreen(
                 }
             }
 
+            // Tarjeta inferior con selector de método de pago y confirmación
             CartCheckoutCard(
                 cantidadPiezas = carrito.size,
                 saldoActual = saldo,
@@ -319,15 +312,15 @@ fun CartScreen(
                 metodoPago = metodoPago,
                 procesando = procesando,
                 usuarioCargado = usuarioId.isNotBlank(),
-                onMetodoPagoChange = {
-                    metodoPago = it
-                    mensajeEstado = null
+                onMetodoPagoChange = { nuevoMetodo ->
+                    metodoPago = nuevoMetodo
+                    estado = null
                 },
                 onConfirmarCompra = {
                     if (metodoPago == MetodoPago.CRIPTO_ALPHA) {
-                        scope.launch { ejecutarPagoCripto() }
+                        scope.launch { procesarPago() }
                     } else {
-                        mostrarPasarelaTarjeta = true
+                        mostrarPasarela = true
                     }
                 }
             )

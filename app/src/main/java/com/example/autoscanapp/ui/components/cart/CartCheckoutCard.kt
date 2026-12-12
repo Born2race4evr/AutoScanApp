@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.autoscanapp.data.alphaToEur
 
 enum class MetodoPago {
     CRIPTO_ALPHA,
@@ -53,6 +54,7 @@ fun CartCheckoutCard(
     modifier: Modifier = Modifier
 ) {
     val esPagoCripto = metodoPago == MetodoPago.CRIPTO_ALPHA
+    val totalEuros = alphaToEur(totalAlpha)
     val saldoInsuficiente = esPagoCripto && totalAlpha > saldoActual
     val saldoFinal = if (esPagoCripto) {
         (saldoActual - totalAlpha).coerceAtLeast(0.0)
@@ -141,7 +143,7 @@ fun CartCheckoutCard(
                     text = if (esPagoCripto) {
                         String.format("%.2f ALPHA", totalAlpha)
                     } else {
-                        String.format("%.2f €", totalAlpha)
+                        String.format("%.2f €", totalEuros)
                     },
                     fontSize = 19.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -149,7 +151,7 @@ fun CartCheckoutCard(
                 )
                 Text(
                     text = if (esPagoCripto) {
-                        "(~${totalAlpha.toInt()} € • Sin gas)"
+                        "(~${String.format("%.2f", totalEuros)} € • Sin gas)"
                     } else {
                         "Recompensa: +${String.format("%.2f", cashbackAlpha)} ALPHA"
                     },
@@ -218,7 +220,7 @@ fun CartCheckoutCard(
                     text = when {
                         saldoInsuficiente -> "SALDO \$ALPHA INSUFICIENTE"
                         esPagoCripto -> "PAGAR ${String.format("%.2f", totalAlpha)} ALPHA"
-                        else -> "PAGAR ${String.format("%.2f", totalAlpha)} € (+${String.format("%.2f", cashbackAlpha)} α)"
+                        else -> "PAGAR ${String.format("%.2f", totalEuros)} € (+${String.format("%.2f", cashbackAlpha)} α)"
                     },
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold

@@ -1,7 +1,6 @@
 package com.example.autoscanapp.ui.components.scanner
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.autoscanapp.data.PiezaDetectada
+import com.example.autoscanapp.ui.components.surfaceCard
 
 @Composable
 fun PiezaDetectadaCard(
@@ -39,16 +39,13 @@ fun PiezaDetectadaCard(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(elevation = 2.dp, shape = RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                shape = RoundedCornerShape(14.dp)
-            )
+            .shadow(2.dp, RoundedCornerShape(14.dp))
+            .surfaceCard(radius = 14.dp)
+            .clickable { onDetallesClick() } // Permite abrir detalles pulsando en toda la tarjeta
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // Icono distintivo de detección IA
         Box(
             modifier = Modifier
                 .size(40.dp)
@@ -66,6 +63,7 @@ fun PiezaDetectadaCard(
 
         Spacer(modifier = Modifier.width(12.dp))
 
+        // Nombre y dato técnico resumido
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = pieza.nombre,
@@ -87,11 +85,11 @@ fun PiezaDetectadaCard(
 
         Spacer(modifier = Modifier.width(8.dp))
 
+        // Chip de acción rápida
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.background)
-                .clickable { onDetallesClick() }
                 .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material3.HorizontalDivider
@@ -30,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.autoscanapp.data.alphaToEur
 
 @Composable
 fun TopBar(
@@ -37,7 +37,7 @@ fun TopBar(
     email: String = "",
     onProfileClick: () -> Unit = {}
 ) {
-    val saldoFormateado = String.format("%.2f", saldo)
+    // Extrae la inicial del correo electrónico para el avatar del usuario
     val inicialUsuario = email
         .substringBefore("@")
         .trim()
@@ -54,12 +54,12 @@ fun TopBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding() // Respeta la barra de estado (hora y batería)
+                    .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 1. Logo / Nombre de la app a la izquierda
+                // 1. Logotipo de la aplicación
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "Auto",
@@ -75,33 +75,29 @@ fun TopBar(
                     )
                 }
 
-                // 2. Pastilla central con saldo y equivalente en euros
+                // 2. Píldora central con saldo en $ALPHA y su conversión real a euros
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(MaterialTheme.colorScheme.background)
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                            shape = RoundedCornerShape(20.dp)
-                        )
+                        .surfaceCard(radius = 20.dp, bg = MaterialTheme.colorScheme.background)
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Default.AccountBalanceWallet,
-                        contentDescription = "Saldo",
+                        contentDescription = "Saldo disponible",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "$saldoFormateado ALPHA",
+                        text = "${saldo.fmt2()} ALPHA",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.width(8.dp))
+
+                    // Separador vertical
                     Box(
                         modifier = Modifier
                             .width(1.dp)
@@ -109,24 +105,21 @@ fun TopBar(
                             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f))
                     )
                     Spacer(modifier = Modifier.width(8.dp))
+
                     Text(
-                        text = "€ $saldoFormateado",
+                        text = "€ ${alphaToEur(saldo).fmt2()}",
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                     )
                 }
 
-                // 3. Botón circular de perfil con inicial del correo a la derecha
+                // 3. Acceso al perfil de usuario
                 Box(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                            shape = CircleShape
-                        )
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), CircleShape)
                         .clickable { onProfileClick() },
                     contentAlignment = Alignment.Center
                 ) {
@@ -139,7 +132,6 @@ fun TopBar(
                 }
             }
 
-            // Línea divisoria sutil inferior
             HorizontalDivider(
                 thickness = 1.dp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)

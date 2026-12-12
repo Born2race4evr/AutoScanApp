@@ -32,6 +32,7 @@ data class PiezaDetectada(
     val compatibilidad: String = "Compatibilidad universal o por confirmar."
 )
 
+// Lista de modelos con fallback automático ante saturación (503) o indisponibilidad (404)
 private val MODELOS_GEMINI = listOf(
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
@@ -61,17 +62,18 @@ private val PROMPT_ESCANER = """
 
 object GeminiScannerService {
 
-    // Reutilizo el cliente HTTP de Ktor 3 (cero conflictos con Supabase)
     private val httpClient = HttpClient(Android)
     private val jsonParser = Json { ignoreUnknownKeys = true }
 
+    /** Analiza una fotografía de vehículo con Gemini Vision y devuelve hasta 3 piezas identificadas. */
     suspend fun analizarImagen(bitmap: Bitmap): List<PiezaDetectada> = withContext(Dispatchers.IO) {
-        // Comprimo el Bitmap a JPEG y lo pasamos a Base64 para enviarlo en el JSON
-        val outputStream = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 80, outputStream)
-        val imagenBase64 = Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
+        // 1. Codificar el Bitmap en JPEG Base64
+        val imagenBase64 = ByteArrayOutputStream().use { stream ->
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 80, stream)
+            Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+        }
 
-        // Contruyo el JSON que espera la API de Gemini
+        // 2. Construir el cuerpo JSON multimodal para la API de Gemini
         val requestBody = buildJsonObject {
             put("contents", buildJsonArray {
                 add(buildJsonObject {
@@ -92,35 +94,24 @@ object GeminiScannerService {
             })
         }.toString()
 
-        var responseBody = ""
-        var exito = false
-
-        for (modelo in MODELOS_GEMINI) {
+        // 3. Intentar con cada modelo de la lista hasta obtener respuesta válida
+        val responseBody = MODELOS_GEMINI.firstNotNullOfOrNull { modelo ->
             val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelo:generateContent?key=${BuildConfig.GEMINI_API_KEY}"
             val response = httpClient.post(url) {
                 contentType(ContentType.Application.Json)
                 setBody(requestBody)
             }
-            responseBody = response.bodyAsText()
 
-            if (response.status.isSuccess()) {
-                exito = true
-                break
-            } else if (response.status.value == 503 || response.status.value == 404) {
-                // Si este modelo está saturado o no disponible, probamos el siguiente
-                continue
-            } else {
-                throw Exception("Error HTTP ${response.status.value}")
+            when {
+                response.status.isSuccess() -> response.bodyAsText()
+                response.status.value == 503 || response.status.value == 404 -> null
+                else -> throw Exception("Error HTTP ${response.status.value}")
             }
-        }
+        } ?: throw Exception("Todos los modelos están saturados ahora mismo. Inténtalo en unos segundos.")
 
-        if (!exito) {
-            throw Exception("Todos los modelos están saturados ahora mismo. Inténtalo en unos segundos.")
-        }
-
-        // Extraigo el texto generado de candidates[0].content.parts[0].text
-        val root = jsonParser.parseToJsonElement(responseBody).jsonObject
-        val textoRaw = root["candidates"]
+        // 4. Extraer y deserializar el JSON de piezas detectadas
+        val textoRaw = jsonParser.parseToJsonElement(responseBody)
+            .jsonObject["candidates"]
             ?.jsonArray?.firstOrNull()
             ?.jsonObject?.get("content")
             ?.jsonObject?.get("parts")
@@ -130,11 +121,11 @@ object GeminiScannerService {
             ?: "[]"
 
         val textoLimpio = textoRaw
-            .replace("```json", "")
-            .replace("```", "")
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
             .trim()
 
-        // Convierto el JSON limpio a la lista de PiezaDetectada
         jsonParser.decodeFromString(textoLimpio)
     }
 }

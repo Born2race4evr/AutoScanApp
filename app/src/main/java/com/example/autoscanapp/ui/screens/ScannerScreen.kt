@@ -46,9 +46,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.autoscanapp.data.GeminiScannerService
 import com.example.autoscanapp.data.PiezaDetectada
+import com.example.autoscanapp.ui.components.EstadoBanner
 import com.example.autoscanapp.ui.components.scanner.DetallePiezaDialog
 import com.example.autoscanapp.ui.components.scanner.PiezaDetectadaCard
 import com.example.autoscanapp.ui.components.scanner.ScannerVisor
+import com.example.autoscanapp.ui.components.surfaceCard
 import kotlinx.coroutines.launch
 
 @Composable
@@ -59,14 +61,13 @@ fun ScannerScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // --- ESTADOS DE LA PANTALLA ---
     var imagenCapturada by remember { mutableStateOf<Bitmap?>(null) }
     var piezasDetectadas by remember { mutableStateOf<List<PiezaDetectada>>(emptyList()) }
     var analizando by remember { mutableStateOf(false) }
     var mensajeError by remember { mutableStateOf<String?>(null) }
     var piezaSeleccionada by remember { mutableStateOf<PiezaDetectada?>(null) }
 
-    // Envía la imagen capturada o elegida de galería a Gemini
+    /** Envía la imagen seleccionada a Gemini Vision para identificar componentes. */
     fun procesarImagen(bitmap: Bitmap) {
         imagenCapturada = bitmap
         analizando = true
@@ -88,30 +89,41 @@ fun ScannerScreen(
         }
     }
 
-    // --- LANZADORES DE CÁMARA Y GALERÍA ---
+    // Lanzador de cámara nativa
     val camaraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicturePreview()
     ) { bitmap ->
-        if (bitmap != null) procesarImagen(bitmap)
+        bitmap?.let(::procesarImagen)
     }
 
+    // Lanzador de galería del sistema
     val galeriaLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
-        if (uri != null) {
-            try {
-                val source = ImageDecoder.createSource(context.contentResolver, uri)
-                val bitmap = ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
-                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                }
-                procesarImagen(bitmap)
-            } catch (e: Exception) {
-                mensajeError = "No se pudo cargar la imagen: ${e.message}"
+        uri ?: return@rememberLauncherForActivityResult
+        try {
+            val source = ImageDecoder.createSource(context.contentResolver, uri)
+            val bitmap = ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
+            procesarImagen(bitmap)
+        } catch (e: Exception) {
+            mensajeError = "No se pudo cargar la imagen: ${e.message}"
         }
     }
 
-    // --- INTERFAZ PRINCIPAL ---
+    // Diálogo modal con ficha técnica y acceso directo al Marketplace
+    piezaSeleccionada?.let { pieza ->
+        DetallePiezaDialog(
+            pieza = pieza,
+            onDismiss = { piezaSeleccionada = null },
+            onIrAMercado = {
+                piezaSeleccionada = null
+                onIrAMercado(pieza)
+            }
+        )
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -120,7 +132,7 @@ fun ScannerScreen(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. TÍTULO
+        // 1. Cabecera
         Column(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = "ESCÁNER INTELIGENTE IA",
@@ -138,23 +150,16 @@ fun ScannerScreen(
             )
         }
 
-        // 2. VISOR DE ESCANEO
+        // 2. Visor interactivo de escaneo
         ScannerVisor(
             imagenCapturada = imagenCapturada,
             analizando = analizando,
             onVisorClick = { camaraLauncher.launch(null) }
         )
 
-        if (mensajeError != null) {
-            Text(
-                text = mensajeError ?: "",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Medium
-            )
-        }
+        EstadoBanner(estado = mensajeError?.let { it to false })
 
-        // 3. CABECERA DE PIEZAS IDENTIFICADAS
+        // 3. Cabecera de resultados
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -196,17 +201,12 @@ fun ScannerScreen(
             }
         }
 
-        // 4. LISTA DE PIEZAS DETECTADAS
+        // 4. Lista de componentes detectados
         if (piezasDetectadas.isEmpty() && !analizando) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                        shape = RoundedCornerShape(14.dp)
-                    )
+                    .surfaceCard(radius = 14.dp)
                     .padding(16.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -227,7 +227,7 @@ fun ScannerScreen(
             }
         }
 
-        // 5. BOTONES DE CÁMARA Y GALERÍA
+        // 5. Botones de captura (Cámara y Galería)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -274,18 +274,5 @@ fun ScannerScreen(
         }
 
         Spacer(modifier = Modifier.height(8.dp))
-    }
-
-    // POP-UP DE DETALLES
-    val piezaActual = piezaSeleccionada
-    if (piezaActual != null) {
-        DetallePiezaDialog(
-            pieza = piezaActual,
-            onDismiss = { piezaSeleccionada = null },
-            onIrAMercado = {
-                piezaSeleccionada = null
-                onIrAMercado(piezaActual)
-            }
-        )
     }
 }

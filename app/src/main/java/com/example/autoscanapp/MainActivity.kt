@@ -25,6 +25,7 @@ import com.example.autoscanapp.ui.screens.SignUpScreen
 import com.example.autoscanapp.ui.theme.AutoScanAppTheme
 import io.github.jan.supabase.postgrest.from
 
+// Saver personalizado para conservar la sesión del usuario tras rotaciones o recreación de Activity
 private val UsuarioSaver = listSaver<Usuario?, Any>(
     save = { usuario ->
         if (usuario == null) emptyList()
@@ -63,6 +64,7 @@ class MainActivity : ComponentActivity() {
 
                 val usuario = usuarioActivo
                 if (usuario == null) {
+                    // Flujo de autenticación (Login / Registro)
                     if (mostrandoRegistro) {
                         SignUpScreen(
                             onRegistroExitoso = { nuevoUsuario ->
@@ -80,10 +82,11 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 } else {
+                    // Flujo principal autenticado con TopBar, AppNavigation y BottomNavBar
                     val context = LocalContext.current
                     val navController = rememberNavController()
 
-                    // Inicializa la wallet local y sincroniza el saldo guardado en Supabase
+                    // Inicializa la wallet local y sincroniza el saldo real desde Supabase
                     LaunchedEffect(usuario.id) {
                         AlphaBlockchainManager.getOrCreateUserWallet(context, usuario.id)
                         runCatching {

@@ -27,12 +27,13 @@ fun AppNavigation(
     onCerrarSesion: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Filtro opcional enviado desde el escáner al pulsar "Ver en Market"
+    // Filtro opcional enviado desde el escáner IA al pulsar "Ver en Market"
     var filtroEscaneo by remember { mutableStateOf<PiezaDetectada?>(null) }
 
-    // Estado compartido del carrito de compras
+    // Estado global del carrito de compras
     var carrito by remember { mutableStateOf<List<PiezaMercado>>(emptyList()) }
 
+    /** Añade o elimina una pieza disponible del carrito. */
     fun togglePiezaCarrito(pieza: PiezaMercado) {
         if (pieza.vendida) return
         carrito = if (carrito.any { it.id == pieza.id }) {
@@ -42,23 +43,9 @@ fun AppNavigation(
         }
     }
 
-    fun irAMercado(pieza: PiezaDetectada? = null) {
-        filtroEscaneo = pieza
-        navController.navigate("mercado") {
-            popUpTo(navController.graph.startDestinationId) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
-        }
-    }
-
-    fun irACarrito() {
-        navController.navigate("carrito") {
-            launchSingleTop = true
-        }
-    }
-
-    fun irACartera() {
-        navController.navigate("cartera") {
+    /** Navega entre pantallas principales preservando su estado y evitando duplicados en la pila. */
+    fun navegarPestana(ruta: String) {
+        navController.navigate(ruta) {
             popUpTo(navController.graph.startDestinationId) { saveState = true }
             launchSingleTop = true
             restoreState = true
@@ -71,14 +58,19 @@ fun AppNavigation(
         modifier = modifier
     ) {
         composable("escaner") {
-            ScannerScreen(onIrAMercado = ::irAMercado)
+            ScannerScreen(
+                onIrAMercado = { pieza ->
+                    filtroEscaneo = pieza
+                    navegarPestana("mercado")
+                }
+            )
         }
 
         composable("mercado") {
             MarketScreen(
                 carrito = carrito,
                 onToggleCarrito = ::togglePiezaCarrito,
-                onIrACarrito = ::irACarrito,
+                onIrACarrito = { navController.navigate("carrito") { launchSingleTop = true } },
                 consultaInicial = filtroEscaneo?.nombre,
                 categoriaInicial = filtroEscaneo?.categoria,
                 onConsumirFiltroEscaneo = { filtroEscaneo = null }
@@ -90,19 +82,13 @@ fun AppNavigation(
                 carrito = carrito,
                 saldo = usuario.saldo,
                 usuarioId = usuario.id,
-                onEliminarPieza = { pieza ->
-                    carrito = carrito.filterNot { it.id == pieza.id }
-                },
-                onVaciarCarrito = {
-                    carrito = emptyList()
-                },
+                onEliminarPieza = { pieza -> carrito = carrito.filterNot { it.id == pieza.id } },
+                onVaciarCarrito = { carrito = emptyList() },
                 onCompraCompletada = { nuevoSaldo, idsComprados ->
                     onSaldoChange(nuevoSaldo)
                     carrito = carrito.filterNot { it.id.toString() in idsComprados }
                 },
-                onVolver = {
-                    navController.popBackStack()
-                }
+                onVolver = { navController.popBackStack() }
             )
         }
 
@@ -118,7 +104,7 @@ fun AppNavigation(
             ProfileScreen(
                 usuario = usuario,
                 onUsuarioActualizado = onUsuarioActualizado,
-                onIrACartera = ::irACartera,
+                onIrACartera = { navegarPestana("cartera") },
                 onCerrarSesion = onCerrarSesion
             )
         }

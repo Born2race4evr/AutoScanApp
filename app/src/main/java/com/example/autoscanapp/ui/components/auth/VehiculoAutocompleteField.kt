@@ -1,7 +1,5 @@
 package com.example.autoscanapp.ui.components.auth
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.onSizeChanged
@@ -40,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.example.autoscanapp.ui.components.surfaceCard
 
 private val MODELOS_VEHICULOS = listOf(
     "Audi A1 Sportback",
@@ -96,6 +94,7 @@ fun VehiculoAutocompleteField(
     var altoCampoPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
 
+    // Filtra hasta 5 coincidencias parciales distintas al texto exacto introducido
     val sugerencias = remember(value) {
         val consulta = value.trim()
         if (consulta.isEmpty()) {
@@ -149,6 +148,7 @@ fun VehiculoAutocompleteField(
                 .onFocusChanged { tieneFoco = it.isFocused }
         )
 
+        // Desplegable flotante de sugerencias bajo el campo de texto
         if (tieneFoco && sugerencias.isNotEmpty() && anchoCampoPx > 0) {
             val anchoDp = with(density) { anchoCampoPx.toDp() }
             val offsetY = altoCampoPx - with(density) { 14.dp.roundToPx() }
@@ -162,14 +162,8 @@ fun VehiculoAutocompleteField(
                 Column(
                     modifier = Modifier
                         .width(anchoDp)
-                        .shadow(elevation = 8.dp, shape = RoundedCornerShape(12.dp))
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(12.dp)
-                        )
+                        .shadow(8.dp, RoundedCornerShape(12.dp))
+                        .surfaceCard(radius = 12.dp, borderAlpha = 0.14f)
                 ) {
                     sugerencias.forEachIndexed { index, modelo ->
                         Row(

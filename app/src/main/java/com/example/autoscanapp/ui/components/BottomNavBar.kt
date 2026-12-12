@@ -29,28 +29,25 @@ private val ITEMS_NAV = listOf(
 
 @Composable
 fun BottomNavBar(navController: NavController) {
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val rutaActual = navBackStackEntry?.destination?.route
+
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 8.dp
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Línea divisoria sutil superior para separar del fondo gris
+            // Línea divisoria sutil superior
             HorizontalDivider(
                 thickness = 1.dp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
             )
 
             NavigationBar(
-                // Esquema de colores para la barra inferior
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 tonalElevation = 0.dp
             ) {
-                // Controlamos en qué pantalla estamos
-                val navBackStackEntry by navController.currentBackStackEntryAsState()
-                val rutaActual = navBackStackEntry?.destination?.route
-
-                // Empezamos a construir la barra inferior haciendo un bucle
                 ITEMS_NAV.forEach { (ruta, titulo, icono) ->
                     NavigationBarItem(
                         icon = { Icon(imageVector = icono, contentDescription = titulo) },
@@ -58,14 +55,11 @@ fun BottomNavBar(navController: NavController) {
                         selected = rutaActual == ruta,
                         onClick = {
                             navController.navigate(ruta) {
-                                // Hace que la app no consuma tanto haciendo que
-                                // no se apilen las pantallas una encima de otra
                                 popUpTo(navController.graph.startDestinationId) { saveState = true }
                                 launchSingleTop = true
                                 restoreState = true
                             }
                         },
-                        // Esquema de colores para los elementos de la barra inferior
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = MaterialTheme.colorScheme.primary,
                             selectedTextColor = MaterialTheme.colorScheme.primary,

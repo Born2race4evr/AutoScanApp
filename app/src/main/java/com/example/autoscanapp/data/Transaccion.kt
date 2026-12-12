@@ -16,7 +16,7 @@ data class Transaccion(
     val tipoMovimiento: String
         get() = when {
             esIngreso -> "INGRESO"
-            concepto.startsWith("Compra:", ignoreCase = true) -> "COMPRA"
+            concepto.startsWith("Compra", ignoreCase = true) -> "COMPRA"
             else -> "RETIRO"
         }
 }

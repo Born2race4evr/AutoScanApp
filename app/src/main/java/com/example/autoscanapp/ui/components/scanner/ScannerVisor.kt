@@ -41,12 +41,13 @@ fun ScannerVisor(
         modifier = modifier
             .fillMaxWidth()
             .height(270.dp)
-            .shadow(elevation = 3.dp, shape = RoundedCornerShape(20.dp))
+            .shadow(3.dp, RoundedCornerShape(20.dp))
             .clip(RoundedCornerShape(20.dp))
             .background(Color(0xFF14171D))
             .clickable(enabled = !analizando) { onVisorClick() }
     ) {
         if (imagenCapturada != null) {
+            // Vista previa de la fotografía capturada
             Image(
                 bitmap = imagenCapturada.asImageBitmap(),
                 contentDescription = "Imagen escaneada",
@@ -54,7 +55,7 @@ fun ScannerVisor(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            // Estado inicial cuando aún no hay foto
+            // Placeholder inicial cuando aún no hay captura
             Column(
                 modifier = Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -74,7 +75,7 @@ fun ScannerVisor(
             }
         }
 
-        // Capa oscura con spinner mientras Gemini procesa
+        // Superposición de carga mientras Gemini analiza la imagen
         if (analizando) {
             Box(
                 modifier = Modifier

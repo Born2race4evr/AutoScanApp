@@ -1,7 +1,6 @@
 package com.example.autoscanapp.ui.components.scanner
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.autoscanapp.data.PiezaDetectada
+import com.example.autoscanapp.ui.components.surfaceCard
 
 @Composable
 fun DetallePiezaDialog(
@@ -44,17 +44,11 @@ fun DetallePiezaDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
-                    shape = RoundedCornerShape(20.dp)
-                )
+                .surfaceCard(radius = 20.dp, borderAlpha = 0.1f)
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Cabecera: categoría + botón cerrar
+            // Cabecera: categoría detectada y botón de cierre
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -74,10 +68,7 @@ fun DetallePiezaDialog(
                     )
                 }
 
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.size(28.dp)
-                ) {
+                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Cerrar",
@@ -87,7 +78,7 @@ fun DetallePiezaDialog(
                 }
             }
 
-            // Nombre y resumen rápido
+            // Nombre técnico y resumen rápido
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = pieza.nombre,
@@ -104,7 +95,7 @@ fun DetallePiezaDialog(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
 
-            // Bloque: Información detallada
+            // Bloque: descripción técnica del componente
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
@@ -129,7 +120,7 @@ fun DetallePiezaDialog(
                 )
             }
 
-            // Bloque: Compatibilidad
+            // Bloque: criterios de compatibilidad
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -161,7 +152,7 @@ fun DetallePiezaDialog(
                 )
             }
 
-            // Botones inferiores
+            // Acciones inferiores
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -171,11 +162,7 @@ fun DetallePiezaDialog(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text(
-                        text = "Cerrar",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text(text = "Cerrar", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
 
                 Button(
@@ -187,11 +174,7 @@ fun DetallePiezaDialog(
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     )
                 ) {
-                    Text(
-                        text = "Ver en Market",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text(text = "Ver en Market", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

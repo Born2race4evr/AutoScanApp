@@ -1,7 +1,6 @@
 package com.example.autoscanapp.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,7 +49,9 @@ import androidx.compose.ui.unit.sp
 import com.example.autoscanapp.data.NuevoUsuario
 import com.example.autoscanapp.data.SupabaseClient
 import com.example.autoscanapp.data.Usuario
+import com.example.autoscanapp.ui.components.EstadoBanner
 import com.example.autoscanapp.ui.components.auth.VehiculoAutocompleteField
+import com.example.autoscanapp.ui.components.surfaceCard
 import io.github.jan.supabase.postgrest.from
 import kotlinx.coroutines.launch
 
@@ -70,6 +71,7 @@ fun SignUpScreen(
 
     val scope = rememberCoroutineScope()
 
+    /** Crea una nueva cuenta con 50.00 ALPHA de bienvenida tras validar duplicados. */
     fun registrarUsuario() {
         val nombreLimpio = nombre.trim()
         val emailLimpio = email.trim()
@@ -82,7 +84,7 @@ fun SignUpScreen(
             cargando = true
             mensajeError = null
             try {
-                // Comprobamos si el correo ya está registrado
+                // 1. Verificar si el correo ya existe
                 val existente = SupabaseClient.client
                     .from("usuarios")
                     .select { filter { eq("email", emailLimpio) } }
@@ -94,6 +96,7 @@ fun SignUpScreen(
                     return@launch
                 }
 
+                // 2. Insertar nuevo usuario con bono de bienvenida
                 val nuevo = NuevoUsuario(
                     nombre = nombreLimpio,
                     email = emailLimpio,
@@ -127,16 +130,8 @@ fun SignUpScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(elevation = 4.dp, shape = RoundedCornerShape(20.dp))
-                .background(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(20.dp)
-                )
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                    shape = RoundedCornerShape(20.dp)
-                )
+                .shadow(4.dp, RoundedCornerShape(20.dp))
+                .surfaceCard(radius = 20.dp)
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -158,20 +153,20 @@ fun SignUpScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
+            // Nombre completo
             OutlinedTextField(
                 value = nombre,
                 onValueChange = { nombre = it },
                 label = { Text("Nombre completo") },
                 singleLine = true,
-                leadingIcon = {
-                    Icon(imageVector = Icons.Outlined.Person, contentDescription = null)
-                },
+                leadingIcon = { Icon(imageVector = Icons.Outlined.Person, contentDescription = null) },
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            // Vehículo con autocompletado
             VehiculoAutocompleteField(
                 value = vehiculo,
                 onValueChange = { vehiculo = it }
@@ -179,14 +174,13 @@ fun SignUpScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            // Correo electrónico
             OutlinedTextField(
                 value = email,
                 onValueChange = { email = it },
                 label = { Text("Correo electrónico") },
                 singleLine = true,
-                leadingIcon = {
-                    Icon(imageVector = Icons.Outlined.Email, contentDescription = null)
-                },
+                leadingIcon = { Icon(imageVector = Icons.Outlined.Email, contentDescription = null) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -194,14 +188,13 @@ fun SignUpScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            // Contraseña
             OutlinedTextField(
                 value = password,
                 onValueChange = { password = it },
                 label = { Text("Contraseña") },
                 singleLine = true,
-                leadingIcon = {
-                    Icon(imageVector = Icons.Outlined.Lock, contentDescription = null)
-                },
+                leadingIcon = { Icon(imageVector = Icons.Outlined.Lock, contentDescription = null) },
                 trailingIcon = {
                     IconButton(onClick = { passwordVisible = !passwordVisible }) {
                         Icon(
@@ -216,25 +209,19 @@ fun SignUpScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            if (mensajeError != null) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = mensajeError.orEmpty(),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+            EstadoBanner(
+                estado = mensajeError?.let { it to false },
+                modifier = Modifier.padding(top = 10.dp)
+            )
 
             Spacer(modifier = Modifier.height(20.dp))
 
+            // Botón de registro
             Button(
                 onClick = ::registrarUsuario,
                 enabled = !cargando,
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary
-                ),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -257,6 +244,7 @@ fun SignUpScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            // Enlace a pantalla de login
             Row(horizontalArrangement = Arrangement.Center) {
                 Text(
                     text = "¿Ya tienes cuenta?",
