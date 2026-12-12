@@ -224,7 +224,7 @@ fun WalletScreen(
         ) {
             Column {
                 Text(
-                    text = "BILLETERA DIGITAL • SEPOLIA",
+                    text = "BILLETERA DIGITAL",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary

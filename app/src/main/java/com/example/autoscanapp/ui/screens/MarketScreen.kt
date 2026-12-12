@@ -183,7 +183,7 @@ fun MarketScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "CATÁLOGO OFICIAL • PAGO EN \$ALPHA",
+                    text = "CATÁLOGO OFICIAL",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
